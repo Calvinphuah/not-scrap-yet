@@ -1,0 +1,548 @@
+// All art is drawn here with code at pixel scale, then packed into one sprite sheet.
+import { GUNS, ITEMS, RARITY_ORDER, VIEW_W, VIEW_H, mulberry32 } from './data.js';
+import { LEG, BOT, ROLL_SHELL, ROLL_MARK, ENEMY_ART, HEART, KEY, SCRAP_IC, SCRAP_BITS, EMP, AMMO, CRATE, BARREL, GUN_ART, ITEM_MAPS, KEEPER, chestRows } from './sprites.js';
+
+export const PAL = {
+  out: '#0b0e16',
+  cream: '#f4ead2', cream2: '#cdbd9c', cream3: '#9a8a6c',
+  cop: '#d4824a', cop2: '#9c5429', cop3: '#63331a', copHi: '#f5b680',
+  cyan: '#7ef4ff', cyan2: '#2aa3c4',
+  dk: '#333b52', dk2: '#1f2536', dk3: '#141926',
+  steel: '#8492ab', steel2: '#5a6680', steelHi: '#b9c5d9',
+  red: '#d4503f', red2: '#93302c', redHi: '#f39678',
+  pink: '#ff4d8d', pink2: '#c2255f', pinkHi: '#ffd6e4',
+  amber: '#ffd76a', amber2: '#f39c3d', white: '#ffffff',
+  purple: '#8c5cc4', purple2: '#5a3a8a', purpleHi: '#c9a4f5',
+  green: '#3d9a86', green2: '#2a756a', green3: '#17403f', greenHi: '#5cc4aa',
+  gold: '#ffc93c', gold2: '#c98a1e', goldHi: '#fff0a8',
+  ice: '#c9f0ff', ice2: '#6cc0f0', ice3: '#3a86c4',
+  fire: '#ff9a3c', fire2: '#e8502a', fireHi: '#ffe08a',
+  olive: '#8f9a4a', olive2: '#5e6a30',
+  wood: '#a8703e', wood2: '#7a4d28', wood3: '#52321a', woodHi: '#cf9658',
+};
+const P = PAL;
+
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function r(g, col, x, y, w = 1, h = 1) { g.fillStyle = col; g.fillRect(x, y, w, h); }
+function disc(g, col, cx, cy, rad) {
+  g.fillStyle = col;
+  for (let y = Math.floor(cy - rad); y <= Math.ceil(cy + rad); y++)
+    for (let x = Math.floor(cx - rad); x <= Math.ceil(cx + rad); x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      if (dx * dx + dy * dy <= rad * rad) g.fillRect(x, y, 1, 1);
+    }
+}
+function ring(g, col, cx, cy, r1, r0) {
+  g.fillStyle = col;
+  for (let y = Math.floor(cy - r1); y <= Math.ceil(cy + r1); y++)
+    for (let x = Math.floor(cx - r1); x <= Math.ceil(cx + r1); x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = dx * dx + dy * dy;
+      if (d <= r1 * r1 && d >= r0 * r0) g.fillRect(x, y, 1, 1);
+    }
+}
+// Character-map drawing: each letter is looked up in `map`.
+function pat(g, rows, map, ox = 0, oy = 0) {
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { const c = map[row[x]]; if (c) r(g, c, ox + x, oy + y); } });
+}
+// Letter-map drawing with the shared legend. `remap` swaps letters (or gives a colour) before lookup.
+function pm(g, rows, ox = 0, oy = 0, remap = null) {
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) {
+    let ch = row[x]; if (remap && remap[ch] !== undefined) ch = remap[ch];
+    const c = ch.length > 1 ? ch : LEG[ch]; if (c) r(g, c, ox + x, oy + y);
+  } });
+}
+function rot90(rows) { const n = rows.length; return rows.map((_, y) => { let s = ''; for (let x = 0; x < n; x++) s += rows[n - 1 - x][y]; return s; }); }
+// Gives flat shapes some volume: edges facing the light (top left) get lighter, the far edges darker.
+function rimShade(g, w, h) {
+  const img = g.getImageData(0, 0, w, h), d = img.data, src = new Uint8ClampedArray(d);
+  const a = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : src[(y * w + x) * 4 + 3];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (a(x, y) < 200) continue;
+    const lit = !a(x - 1, y) || !a(x, y - 1), dark = !a(x + 1, y) || !a(x, y + 1);
+    if (lit === dark) continue;
+    const i = (y * w + x) * 4;
+    for (let k = 0; k < 3; k++) d[i + k] = lit ? Math.min(255, src[i + k] + (255 - src[i + k]) * 0.3) : src[i + k] * 0.68;
+  }
+  g.putImageData(img, 0, 0);
+}
+// Shades a ball already drawn in flat colour: light from the top left.
+function shadeBall(g, cx, cy, rad) {
+  const x0 = Math.floor(cx - rad), y0 = Math.floor(cy - rad), n = Math.ceil(rad * 2) + 1;
+  const img = g.getImageData(x0, y0, n, n), d = img.data;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = x0 + x + 0.5 - cx, dy = y0 + y + 0.5 - cy; if (dx * dx + dy * dy > rad * rad) continue;
+    const i = (y * n + x) * 4; if (d[i + 3] < 200) continue;
+    const l = (-dx * 0.6 - dy * 0.75) / rad, f = l > 0.62 ? 1.22 : l < -0.72 ? 0.6 : l < -0.4 ? 0.78 : 1;
+    if (f !== 1) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] * f);
+  }
+  g.putImageData(img, x0, y0);
+}
+function outline(g, w, h, col) {
+  const img = g.getImageData(0, 0, w, h), d = img.data, src = new Uint8ClampedArray(d);
+  const c = parseInt(col.slice(1), 16), R = c >> 16, G = (c >> 8) & 255, B = c & 255;
+  const a = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : src[(y * w + x) * 4 + 3];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (a(x, y) > 40) continue;
+    if (a(x - 1, y) > 40 || a(x + 1, y) > 40 || a(x, y - 1) > 40 || a(x, y + 1) > 40) {
+      const i = (y * w + x) * 4; d[i] = R; d[i + 1] = G; d[i + 2] = B; d[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+class Sheet {
+  constructor(scene, key, size) {
+    this.size = size; this.tex = scene.textures.createCanvas(key, size, size);
+    this.ctx = this.tex.context; this.x = 1; this.y = 1; this.rowH = 0;
+  }
+  // Each sprite gets a 1px margin for its outline, so a frame is (w+2) x (h+2).
+  add(name, w, h, draw, out = P.out, rim = false) {
+    const c = mk(w + 2, h + 2), g = c.getContext('2d', { willReadFrequently: true });
+    g.translate(1, 1); draw(g); g.setTransform(1, 0, 0, 1, 0, 0);
+    if (rim) rimShade(g, w + 2, h + 2);
+    if (out) outline(g, w + 2, h + 2, out);
+    if (this.x + w + 3 > this.size) { this.x = 1; this.y += this.rowH + 1; this.rowH = 0; }
+    this.ctx.drawImage(c, this.x, this.y);
+    this.tex.add(name, 0, this.x, this.y, w + 2, h + 2);
+    this.x += w + 3; this.rowH = Math.max(this.rowH, h + 2);
+  }
+  map(name, rows, remap = null, out = P.out) {
+    const w = Math.max(...rows.map(r => r.length));
+    if (rows.some(r => r.length !== w)) console.warn('uneven sprite rows', name);
+    this.add(name, w, rows.length, g => pm(g, rows, 0, 0, remap), out);
+  }
+  done() { this.tex.refresh(); }
+}
+
+// ---------- bosses (the smaller characters live in sprites.js) ----------
+function warden(g, f) {
+  // feet
+  r(g, P.dk2, 9, 38, 9, 5); r(g, P.dk2, 26, 38, 9, 5); r(g, P.dk, 8, 42, 11, 2); r(g, P.dk, 25, 42, 11, 2);
+  // shield arms
+  r(g, P.steel2, 0, 12, 6, 21); r(g, P.steel, 1, 13, 3, 19); r(g, P.steelHi, 1, 13, 1, 11);
+  r(g, P.steel2, 38, 12, 6, 21); r(g, P.steel, 39, 13, 3, 19); r(g, P.dk, 42, 13, 1, 19);
+  r(g, f ? P.pinkHi : P.pink, 2, 19, 2, 6); r(g, f ? P.pinkHi : P.pink, 40, 19, 2, 6);
+  // round vault door
+  disc(g, P.steel2, 22, 22, 18.5); disc(g, P.steel, 22, 22, 16); shadeBall(g, 22, 22, 18.5);
+  r(g, P.steelHi, 11, 9, 9, 2); r(g, P.steelHi, 8, 12, 3, 6);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8, x = Math.round(22 + Math.cos(a) * 14) - 1, y = Math.round(22 + Math.sin(a) * 14) - 1;
+    r(g, P.gold2, x, y, 3, 3); r(g, P.gold, x, y, 2, 2); r(g, P.goldHi, x, y, 1, 1);
+  }
+  // handle spokes
+  r(g, P.dk, 21, 7, 3, 30); r(g, P.dk, 7, 21, 30, 3); r(g, P.steel2, 21, 7, 1, 30); r(g, P.steel2, 7, 21, 30, 1);
+  // the eye
+  disc(g, P.dk3, 22.5, 22.5, 9.5); disc(g, P.pink2, 22.5, 22.5, 7.5); disc(g, P.pink, 22.5, 22.5, 6);
+  disc(g, f ? P.white : P.pinkHi, 22.5, 22.5, f ? 3.2 : 2.4); r(g, P.dk3, 22, 20, 1, 5);
+  r(g, P.pinkHi, 18, 18, 2, 1); r(g, P.pinkHi, 17, 19, 1, 2);
+  // warning light
+  r(g, P.dk, 20, 1, 5, 3); r(g, f ? P.amber : P.amber2, 21, 0, 3, 2); r(g, P.goldHi, 21, 0, 1, 1);
+}
+function shredder(g, f) {
+  // treads
+  r(g, P.dk2, 3, 33, 38, 9); r(g, P.dk3, 3, 40, 38, 2);
+  for (let i = 0; i < 8; i++) r(g, P.dk, 5 + i * 5 + (f ? 2 : 0), 35, 2, 4);
+  // exhaust pipes
+  r(g, P.dk, 9, 3, 4, 8); r(g, P.dk, 31, 3, 4, 8); r(g, P.steel2, 9, 3, 1, 8); r(g, P.steel2, 31, 3, 1, 8);
+  r(g, f ? P.steelHi : P.steel, 10, f ? 0 : 1, 2, 2); r(g, f ? P.steel : P.steelHi, 32, f ? 1 : 0, 2, 2);
+  // body
+  r(g, P.amber2, 6, 9, 32, 25); r(g, P.amber, 7, 10, 30, 11); r(g, P.goldHi, 7, 10, 30, 1); r(g, P.cop2, 6, 31, 32, 3);
+  for (let i = 0; i < 5; i++) { r(g, P.dk3, 8 + i * 6, 26, 3, 4); r(g, P.dk3, 9 + i * 6, 25, 3, 1); }      // hazard stripes
+  // cab window with two eyes
+  r(g, P.dk3, 11, 12, 22, 9);
+  r(g, P.pink2, 13, 14, 7, 5); r(g, P.pink, 14, 14, 5, 4); r(g, f ? P.white : P.pinkHi, 15, 15, 2, 2);
+  r(g, P.pink2, 24, 14, 7, 5); r(g, P.pink, 25, 14, 5, 4); r(g, f ? P.white : P.pinkHi, 26, 15, 2, 2);
+  // saw drums on both sides
+  for (const cx of [4, 40]) {
+    disc(g, P.steel2, cx, 23, 6.5); disc(g, P.steel, cx, 23, 4.5); disc(g, P.dk, cx, 23, 1.6);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + (f ? 0.39 : 0); r(g, P.steelHi, Math.round(cx + Math.cos(a) * 6) - 1, Math.round(23 + Math.sin(a) * 6) - 1, 2, 2); }
+  }
+}
+function magnetBoss(g, f) {
+  // legs
+  r(g, P.dk2, 11, 38, 8, 5); r(g, P.dk2, 25, 38, 8, 5); r(g, P.dk, 10, 42, 10, 2); r(g, P.dk, 24, 42, 10, 2);
+  // round body
+  disc(g, P.steel2, 22, 28, 13.5); disc(g, P.steel, 22, 28, 11.5); shadeBall(g, 22, 28, 13.5);
+  r(g, P.steelHi, 13, 19, 7, 2); r(g, P.steelHi, 11, 22, 2, 5);
+  // one big eye
+  disc(g, P.dk3, 22, 29, 7.5); disc(g, P.pink2, 22, 29, 6); disc(g, P.pink, 22, 29, 4.5); disc(g, f ? P.white : P.pinkHi, 22, 29, f ? 2.4 : 1.7);
+  // horseshoe magnet held overhead: red arms, white tips
+  r(g, P.red2, 5, 4, 34, 7); r(g, P.red, 6, 4, 32, 5); r(g, P.redHi, 6, 4, 32, 1);
+  r(g, P.red2, 5, 4, 8, 16); r(g, P.red, 6, 4, 6, 15); r(g, P.redHi, 6, 4, 1, 15);
+  r(g, P.red2, 31, 4, 8, 16); r(g, P.red, 32, 4, 6, 15); r(g, P.red2, 37, 4, 1, 15);
+  r(g, P.white, 5, 17, 8, 4); r(g, P.steelHi, 5, 20, 8, 1); r(g, P.white, 31, 17, 8, 4); r(g, P.steelHi, 31, 20, 8, 1);
+  // sparks between the tips
+  r(g, f ? P.cyan : P.white, 15, f ? 18 : 19, 2, 1); r(g, f ? P.white : P.cyan, 20, f ? 20 : 18, 2, 1); r(g, f ? P.cyan : P.white, 26, f ? 18 : 19, 2, 1);
+}
+function stamper(g, f) {
+  // wide stamping foot
+  r(g, P.dk, 4, 39, 36, 5); r(g, P.steel2, 5, 37, 34, 5); r(g, P.steel, 6, 37, 32, 3); r(g, P.steelHi, 6, 37, 32, 1);
+  r(g, P.amber, 8, 40, 4, 2); r(g, P.dk, 12, 40, 4, 2); r(g, P.amber, 16, 40, 4, 2); r(g, P.dk, 20, 40, 4, 2); r(g, P.amber, 24, 40, 4, 2); r(g, P.dk, 28, 40, 4, 2); r(g, P.amber, 32, 40, 4, 2);
+  // piston neck (shorter on the second frame: it bounces)
+  r(g, P.steel2, 18, f ? 31 : 29, 8, f ? 6 : 8); r(g, P.steelHi, 19, f ? 31 : 29, 2, f ? 6 : 8);
+  // blocky olive body
+  const y = f ? 2 : 0;
+  r(g, P.olive2, 6, 7 + y, 32, 24); r(g, P.olive, 7, 7 + y, 30, 22); r(g, P.greenHi, 7, 7 + y, 30, 1); r(g, P.greenHi, 7, 8 + y, 1, 20);
+  r(g, P.olive2, 7, 27 + y, 30, 2);
+  // rivets
+  r(g, P.dk3, 9, 10 + y, 2, 2); r(g, P.dk3, 33, 10 + y, 2, 2); r(g, P.dk3, 9, 25 + y, 2, 2); r(g, P.dk3, 33, 25 + y, 2, 2);
+  // angry visor with two eyes
+  r(g, P.dk3, 11, 13 + y, 22, 9); r(g, P.dk, 12, 14 + y, 20, 7);
+  r(g, P.pink, 14, 16 + y, 5, 4); r(g, P.pink, 25, 16 + y, 5, 4); r(g, f ? P.white : P.pinkHi, 15, 17 + y, 2, 2); r(g, f ? P.white : P.pinkHi, 26, 17 + y, 2, 2);
+  r(g, P.dk3, 13, 14 + y, 7, 2); r(g, P.dk3, 24, 14 + y, 7, 2);
+  // warning light on top
+  r(g, P.dk2, 19, 3 + y, 6, 4); r(g, f ? P.fireHi : P.fire, 20, 2 + y, 4, 3);
+}
+function crucible(g, f) {
+  // stubby legs
+  r(g, P.dk2, 8, 38, 8, 6); r(g, P.dk2, 28, 38, 8, 6); r(g, P.dk, 7, 42, 10, 2); r(g, P.dk, 27, 42, 10, 2);
+  // round copper pot
+  disc(g, P.cop, 22, 23, 18.5); shadeBall(g, 22, 23, 18.5);
+  r(g, P.copHi, 10, 10, 10, 2); r(g, P.copHi, 7, 13, 3, 6); r(g, P.copHi, 9, 11, 3, 2);
+  r(g, P.cop2, 8, 33, 28, 4);
+  // rim with molten metal
+  r(g, P.cop3, 6, 6, 32, 5); r(g, P.steel2, 5, 5, 34, 2); r(g, P.steelHi, 6, 5, 18, 1);
+  r(g, f ? P.fireHi : P.fire, 8, 7, 28, 3); r(g, P.fire2, 8, 9, 28, 1);
+  for (let i = 0; i < 5; i++) r(g, f ? P.white : P.fireHi, 10 + i * 6 + (f ? 2 : 0), 7, 2, 1);
+  // drips
+  r(g, P.fire, 12, 10, 2, 4 + (f ? 2 : 0)); r(g, P.fire, 31, 10, 2, 3 + (f ? 0 : 2)); r(g, P.fireHi, 12, 10, 1, 2);
+  // handles
+  r(g, P.steel2, 0, 16, 5, 3); r(g, P.steel2, 0, 16, 2, 10); r(g, P.steel2, 0, 24, 5, 3);
+  r(g, P.steel2, 39, 16, 5, 3); r(g, P.steel2, 42, 16, 2, 10); r(g, P.steel2, 39, 24, 5, 3);
+  // angry eyes
+  r(g, P.dk3, 11, 18, 9, 7); r(g, P.dk3, 24, 18, 9, 7);
+  r(g, P.pink, 13, 20, 5, 4); r(g, P.pink, 26, 20, 5, 4); r(g, f ? P.white : P.pinkHi, 15, 21, 2, 2); r(g, f ? P.white : P.pinkHi, 27, 21, 2, 2);
+  r(g, P.dk3, 10, 16, 4, 2); r(g, P.dk3, 13, 17, 4, 2); r(g, P.dk3, 30, 16, 4, 2); r(g, P.dk3, 27, 17, 4, 2);
+  // grate mouth
+  r(g, P.dk3, 13, 29, 18, 6);
+  for (let i = 0; i < 6; i++) r(g, f ? P.fireHi : P.fire, 14 + i * 3, 30, 2, 4);
+  r(g, P.dk3, 13, 32, 18, 1);
+  // band and rivets
+  r(g, P.cop3, 5, 36, 34, 2);
+  [[8, 28], [35, 28], [22, 14]].forEach(([x, y]) => r(g, P.copHi, x, y, 1, 1));
+}
+
+function boss(g, f) {
+  // treads
+  r(g, P.dk2, 3, 38, 14, 6); r(g, P.dk2, 27, 38, 14, 6);
+  for (let i = 0; i < 4; i++) { r(g, P.dk, 4 + i * 3 + (f ? 1 : 0), 40, 2, 3); r(g, P.dk, 28 + i * 3 + (f ? 0 : 1), 40, 2, 3); }
+  // body: big furnace
+  r(g, P.green2, 6, 10, 32, 30); r(g, P.green, 7, 10, 30, 12); r(g, P.greenHi, 8, 10, 14, 2);
+  r(g, P.green3, 6, 34, 32, 6);
+  r(g, 'rgba(8,20,28,0.32)', 31, 11, 7, 23); r(g, 'rgba(8,20,28,0.18)', 27, 11, 4, 23); r(g, 'rgba(255,255,255,0.14)', 7, 12, 2, 20);
+  // copper trim
+  r(g, P.cop, 5, 8, 34, 3); r(g, P.copHi, 6, 8, 20, 1); r(g, P.cop2, 5, 10, 34, 1);
+  r(g, P.cop, 5, 31, 34, 3); r(g, P.cop2, 5, 33, 34, 1);
+  // hazard band
+  for (let i = 0; i < 8; i++) { r(g, i % 2 ? P.dk3 : P.amber, 6 + i * 4, 35, 4, 3); }
+  // shoulders / cannons
+  r(g, P.steel2, 0, 14, 7, 12); r(g, P.steel, 1, 14, 5, 4); r(g, P.dk3, 1, 22, 5, 3);
+  r(g, P.steel2, 37, 14, 7, 12); r(g, P.steel, 38, 14, 5, 4); r(g, P.dk3, 38, 22, 5, 3);
+  // chimneys
+  r(g, P.dk, 9, 1, 6, 8); r(g, P.steel2, 9, 1, 6, 2); r(g, P.dk, 29, 3, 6, 6); r(g, P.steel2, 29, 3, 6, 2);
+  // hard hat
+  r(g, P.amber, 15, 3, 14, 5); r(g, P.goldHi, 16, 3, 8, 1); r(g, P.amber2, 13, 7, 18, 2);
+  // big eye
+  r(g, P.dk3, 12, 13, 20, 12);
+  disc(g, P.pink2, 22, 19, 5.2); disc(g, P.pink, 22, 19, 3.8); disc(g, f ? P.white : P.pinkHi, 22.5, 18.5, 1.6);
+  // furnace grill
+  r(g, P.dk3, 14, 27, 16, 3);
+  for (let i = 0; i < 5; i++) r(g, f ? P.fireHi : P.fire, 15 + i * 3, 28, 2, 1);
+  // rivets
+  [[8, 14], [35, 14], [8, 29], [35, 29]].forEach(([x, y]) => { r(g, P.copHi, x, y, 1, 1); });
+}
+
+// ---------- item icons 11x11 ----------
+const ITEM_ART = {
+  heartcell(g) { pat(g, ['.##...##.', '####.####', '#########', '#########', '.#######.', '..#####..', '...###...', '....#....'], { '#': P.red }, 1, 2); r(g, P.redHi, 2, 3, 2, 1); r(g, P.gold, 5, 0, 1, 2); },
+  magnet(g) { r(g, P.red, 1, 1, 3, 7); r(g, P.red, 7, 1, 3, 7); r(g, P.red, 1, 7, 9, 3); r(g, P.out, 4, 1, 3, 6); g.clearRect(4, 1, 3, 6); r(g, P.steelHi, 1, 1, 3, 2); r(g, P.steelHi, 7, 1, 3, 2); r(g, P.red2, 2, 9, 7, 1); },
+  boots(g) { r(g, P.cop2, 2, 1, 4, 6); r(g, P.cop, 2, 1, 4, 1); r(g, P.cop2, 2, 7, 8, 2); r(g, P.dk, 1, 9, 10, 1); r(g, P.cyan, 8, 5, 2, 1); r(g, P.cyan, 9, 3, 2, 1); },
+  loader(g) { disc(g, P.steel, 5.5, 5.5, 5); disc(g, P.dk3, 5.5, 2.5, 1.2); disc(g, P.dk3, 2.8, 6.8, 1.2); disc(g, P.dk3, 8.2, 6.8, 1.2); r(g, P.amber, 5, 5, 1, 1); },
+  overclock(g) { r(g, P.green3, 1, 1, 9, 9); r(g, P.green, 2, 2, 7, 7); r(g, P.amber, 4, 4, 3, 3); r(g, P.steelHi, 0, 3, 1, 1); r(g, P.steelHi, 0, 7, 1, 1); r(g, P.steelHi, 10, 3, 1, 1); r(g, P.steelHi, 10, 7, 1, 1); r(g, P.steelHi, 3, 0, 1, 1); r(g, P.steelHi, 7, 0, 1, 1); r(g, P.steelHi, 3, 10, 1, 1); r(g, P.steelHi, 7, 10, 1, 1); },
+  hotloads(g) { r(g, P.cop, 3, 3, 5, 8); r(g, P.copHi, 3, 3, 2, 8); r(g, P.fire2, 3, 1, 5, 2); r(g, P.fire, 4, 0, 3, 2); r(g, P.fireHi, 5, 1, 1, 1); r(g, P.cop3, 3, 9, 5, 1); },
+  capacitor(g) { r(g, P.cyan2, 3, 2, 5, 7); r(g, P.cyan, 3, 2, 2, 7); r(g, P.steel, 2, 1, 7, 1); r(g, P.steel, 2, 9, 7, 1); r(g, P.white, 5, 4, 1, 1); r(g, P.white, 4, 5, 2, 1); r(g, P.white, 5, 6, 1, 1); r(g, P.dk, 4, 10, 1, 1); r(g, P.dk, 6, 10, 1, 1); },
+  luckycog(g) { disc(g, P.gold, 5.5, 5.5, 4.2); [[5, 0], [5, 10], [0, 5], [10, 5], [1, 1], [9, 1], [1, 9], [9, 9]].forEach(([x, y]) => r(g, P.gold, x, y, 1, 1)); disc(g, P.goldHi, 4.5, 4.5, 1.6); disc(g, P.gold2, 5.5, 5.5, 1.5); r(g, P.green, 5, 5, 1, 1); },
+  piggy(g) { disc(g, P.pink, 5.5, 6, 4.2); r(g, P.pinkHi, 3, 3, 3, 1); r(g, P.pink2, 9, 5, 2, 3); r(g, P.pink2, 2, 9, 2, 2); r(g, P.pink2, 7, 9, 2, 2); r(g, P.dk3, 4, 2, 3, 1); r(g, P.dk3, 7, 5, 1, 1); r(g, P.pink2, 2, 2, 2, 2); },
+  socks(g) { r(g, P.white, 3, 0, 4, 7); r(g, P.cyan2, 3, 1, 4, 1); r(g, P.cyan2, 3, 3, 4, 1); r(g, P.white, 3, 7, 7, 3); r(g, P.cream2, 8, 9, 2, 1); r(g, P.amber, 0, 2, 2, 1); r(g, P.amber, 1, 3, 1, 2); r(g, P.amber, 9, 3, 1, 2); },
+  grease(g) { r(g, P.steel2, 2, 4, 7, 7); r(g, P.steel, 2, 4, 2, 7); r(g, P.amber, 2, 6, 7, 3); r(g, P.dk3, 4, 7, 3, 1); r(g, P.dk, 4, 2, 3, 2); r(g, P.dk, 6, 0, 4, 1); r(g, P.dk, 9, 1, 1, 2); r(g, P.greenHi, 9, 4, 1, 2); },
+  dice(g) { r(g, P.cream, 1, 1, 9, 9); r(g, P.cream2, 1, 9, 9, 1); r(g, P.cream2, 9, 1, 1, 9); r(g, P.red, 2, 2, 2, 2); r(g, P.red, 7, 2, 2, 2); r(g, P.red, 2, 7, 2, 2); r(g, P.red, 7, 7, 2, 2); r(g, P.red, 5, 5, 1, 1); },
+  battery(g) { r(g, P.dk, 4, 0, 3, 1); r(g, P.steel2, 2, 1, 7, 10); r(g, P.greenHi, 3, 5, 5, 5); r(g, '#8cf08a', 3, 5, 2, 5); r(g, P.dk3, 3, 2, 5, 3); r(g, P.amber, 5, 2, 1, 2); r(g, P.amber, 4, 3, 2, 1); },
+};
+
+// ---------- props ----------
+function pedestal(g) {
+  r(g, P.steel2, 2, 0, 12, 4); r(g, P.steelHi, 2, 0, 12, 1); r(g, P.steel, 3, 1, 10, 2);
+  r(g, P.dk, 4, 4, 8, 4); r(g, P.dk2, 2, 8, 12, 2); r(g, P.steel2, 2, 8, 12, 1);
+}
+function slotMachine(g, f) {
+  // cabinet
+  r(g, P.purple2, 1, 6, 20, 26); r(g, P.purple, 2, 6, 18, 2); r(g, '#3a2460', 1, 28, 20, 4);
+  r(g, P.gold, 0, 5, 22, 1); r(g, P.gold2, 0, 31, 22, 1);
+  // marquee
+  r(g, P.red, 3, 0, 16, 5); r(g, P.redHi, 4, 0, 14, 1);
+  for (let i = 0; i < 5; i++) r(g, (i + f) % 2 ? P.goldHi : P.gold2, 4 + i * 3, 2, 2, 2);
+  // reel window
+  r(g, P.gold, 3, 9, 16, 9); r(g, P.cream, 4, 10, 4, 7); r(g, P.cream, 9, 10, 4, 7); r(g, P.cream, 14, 10, 4, 7);
+  r(g, P.red, 5, 12, 2, 3); r(g, P.gold2, 10, 12, 2, 3); r(g, P.cyan2, 15, 12, 2, 3);
+  // tray
+  r(g, P.dk3, 4, 21, 14, 4); r(g, P.gold2, 4, 25, 14, 1); r(g, f ? P.amber : P.gold2, 6, 22, 2, 2); r(g, f ? P.gold2 : P.amber, 11, 22, 2, 2);
+  // lever
+  r(g, P.steel, 22, 14, 1, 8); r(g, P.steel, 21, 21, 2, 1); disc(g, P.red, 22.5, 12.5, 1.8);
+}
+function hatch(g, open) {
+  // the lift: a square steel platform with a hazard border, corner posts and an arrow that lights up when it is ready
+  r(g, P.dk, 1, 2, 22, 21); r(g, P.steel2, 2, 2, 20, 19); r(g, P.steel, 3, 3, 18, 17); r(g, P.steelHi, 3, 3, 18, 1);
+  for (let i = 0; i < 5; i++) { r(g, P.amber, 3 + i * 4, 4, 2, 2); r(g, P.amber, 3 + i * 4, 17, 2, 2); if (i < 4) { r(g, P.dk, 5 + i * 4, 4, 2, 2); r(g, P.dk, 5 + i * 4, 17, 2, 2); } }
+  r(g, P.dk3, 5, 7, 14, 9); r(g, open ? P.dk2 : P.dk, 6, 8, 12, 7);
+  const c = open ? P.cyan : P.steel2;
+  r(g, c, 11, 8, 2, 1); r(g, c, 10, 9, 4, 1); r(g, c, 9, 10, 6, 1); r(g, c, 8, 11, 8, 1); r(g, c, 11, 12, 2, 3);
+  if (open) r(g, P.white, 11, 8, 2, 1);
+  [[1, 1], [20, 1], [1, 18], [20, 18]].forEach(([x, y]) => { r(g, P.cop3, x, y, 3, 4); r(g, P.cop, x, y, 3, 2); r(g, open ? P.cyan : P.red, x + 1, y, 1, 1); });
+  r(g, P.dk, 2, 21, 20, 2);
+}
+function lamp(g) {
+  r(g, P.cop2, 2, 0, 3, 2); r(g, P.cop, 1, 2, 5, 1); r(g, P.amber, 1, 3, 5, 4); r(g, P.goldHi, 2, 3, 3, 3); r(g, P.white, 3, 4, 1, 1); r(g, P.cop2, 2, 7, 3, 1);
+}
+function gate(g, vertical) {
+  // a steel roller shutter with a hazard strip and a red lock light, so it reads as a door and not as bars
+  if (!vertical) {
+    r(g, P.dk3, 0, 0, 16, 16);
+    for (let y = 2; y < 12; y += 3) { r(g, P.steel, 0, y, 16, 2); r(g, P.steelHi, 0, y, 16, 1); }
+    r(g, P.dk, 0, 0, 16, 2); r(g, P.steel2, 0, 1, 16, 1);
+    for (let x = 0; x < 16; x += 4) { r(g, P.amber, x, 12, 2, 2); r(g, P.dk, x + 2, 12, 2, 2); }
+    r(g, P.dk, 0, 14, 16, 2);
+    r(g, P.dk, 6, 5, 4, 4); r(g, P.red, 7, 6, 2, 2);
+  } else {
+    r(g, P.dk3, 1, 0, 14, 16); r(g, P.steel, 2, 0, 12, 16); r(g, P.steelHi, 2, 0, 2, 16); r(g, P.steel2, 12, 0, 2, 16);
+    for (let y = 3; y < 16; y += 4) r(g, P.steel2, 2, y, 12, 1);
+    for (let y = 0; y < 16; y += 4) { r(g, P.amber, 7, y, 2, 2); r(g, P.dk, 7, y + 2, 2, 2); }
+    r(g, P.dk, 6, 6, 4, 4); r(g, P.red, 7, 7, 2, 2);
+  }
+}
+
+// ---------- slot symbols 14x14 ----------
+const SYM = {
+  coin(g) { disc(g, P.gold2, 7, 7, 6.5); disc(g, P.gold, 7, 7, 5.3); r(g, P.goldHi, 4, 3, 3, 1); r(g, P.gold2, 6, 4, 2, 6); r(g, P.gold2, 5, 5, 4, 1); r(g, P.gold2, 5, 8, 4, 1); },
+  heart(g) { pat(g, ['.###...###.', '#####.#####', '###########', '###########', '.#########.', '..#######..', '...#####...', '....###....', '.....#.....'], { '#': P.red }, 1, 2); r(g, P.redHi, 3, 3, 2, 1); r(g, P.white, 2, 4, 1, 1); },
+  key(g) { ring(g, P.gold, 7, 4, 3.6, 1.6); r(g, P.gold, 6, 7, 2, 7); r(g, P.gold2, 8, 10, 2, 1); r(g, P.gold2, 8, 12, 2, 1); r(g, P.goldHi, 5, 1, 2, 1); },
+  ammo(g) { r(g, P.cop, 2, 4, 3, 9); r(g, P.amber, 2, 1, 3, 3); r(g, P.cop, 6, 4, 3, 9); r(g, P.amber, 6, 1, 3, 3); r(g, P.cop, 10, 4, 3, 9); r(g, P.amber, 10, 1, 3, 3); r(g, P.copHi, 2, 4, 1, 9); r(g, P.copHi, 6, 4, 1, 9); r(g, P.copHi, 10, 4, 1, 9); },
+  seven(g) { pat(g, ['##########', '##########', '.......###', '......###.', '.....###..', '....###...', '...###....', '...###....', '...###....', '...###....'], { '#': P.red }, 2, 2); r(g, P.redHi, 2, 2, 10, 1); },
+  chest(g) { r(g, P.purple2, 1, 6, 12, 7); r(g, P.purple, 1, 2, 12, 5); r(g, P.purpleHi, 2, 2, 10, 1); r(g, P.gold, 3, 2, 2, 11); r(g, P.gold, 9, 2, 2, 11); r(g, P.dk3, 6, 6, 2, 3); r(g, P.gold, 6, 6, 2, 1); },
+  skull(g) { pat(g, ['..######..', '.########.', '##########', '##..##..##', '##..##..##', '##########', '.###..###.', '..######..', '..#.##.#..', '..#.##.#..'], { '#': P.cream }, 2, 2); r(g, P.pink, 5, 5, 2, 2); r(g, P.pink, 9, 5, 2, 2); },
+};
+export const SYMBOLS = ['coin', 'heart', 'key', 'ammo', 'chest', 'seven', 'skull'];
+
+// ---------- tiles ----------
+export const T = { FLOOR: 0, FACE: 8, TOP: 12, AO: 28, RUG: 29, BOSSF: 30, HAZ: 31, COUNT: 32 };
+
+function floorTile(g, v, rng) {
+  const base = '#2a3148', hi = '#333b55', lo = '#232a3e', seam = '#1b2032', lit = '#3d4664';
+  r(g, base, 0, 0, 16, 16);
+  // a few soft worn patches instead of random specks
+  for (let i = 0; i < 3; i++) { const x = 2 + Math.floor(rng() * 10), y = 2 + Math.floor(rng() * 11); r(g, rng() < 0.5 ? hi : lo, x, y, 2 + Math.floor(rng() * 2), 1); }
+  r(g, hi, 0, 0, 15, 1); r(g, hi, 0, 0, 1, 15);
+  r(g, seam, 0, 15, 16, 1); r(g, seam, 15, 0, 1, 16);
+  if (v === 2) { [[2, 2], [12, 2], [2, 12], [12, 12]].forEach(([x, y]) => { r(g, lit, x, y, 1, 1); r(g, seam, x + 1, y + 1, 1, 1); r(g, lo, x + 1, y, 1, 1); r(g, lo, x, y + 1, 1, 1); }); }
+  if (v === 3) {                                         // floor grate
+    r(g, seam, 3, 3, 10, 10); r(g, '#11151f', 4, 4, 8, 8);
+    for (let i = 0; i < 4; i++) { r(g, '#3a435e', 4, 4 + i * 2, 8, 1); }
+    r(g, hi, 3, 13, 10, 1); r(g, hi, 13, 3, 1, 11);
+  }
+  if (v === 4) { let x = 3, y = 2; for (let i = 0; i < 11; i++) { r(g, seam, x, y, 1, 1); if (i % 3 === 1) r(g, hi, x + 1, y, 1, 1); if (rng() < 0.6) x++; y++; } }
+  if (v === 5) { r(g, lo, 4, 4, 8, 8); r(g, seam, 4, 4, 8, 1); r(g, seam, 4, 4, 1, 8); r(g, hi, 4, 11, 8, 1); r(g, hi, 11, 4, 1, 8); }
+  if (v === 6) { r(g, '#2c2a40', 5, 6, 6, 4); r(g, '#2c2a40', 4, 7, 8, 2); r(g, '#322c42', 6, 7, 3, 2); } // old stain
+  if (v === 7) { r(g, seam, 7, 0, 1, 16); r(g, hi, 8, 0, 1, 15); }
+}
+function faceTile(g, v) {
+  // copper trim, two rows of staggered teal blocks, dark skirting
+  r(g, P.green, 0, 0, 16, 16);
+  r(g, P.copHi, 0, 0, 16, 1); r(g, P.cop, 0, 1, 16, 1); r(g, P.cop3, 0, 2, 16, 1);
+  r(g, P.greenHi, 0, 3, 16, 1); r(g, P.green, 0, 4, 16, 4); r(g, P.green2, 0, 7, 16, 1);
+  r(g, P.green3, 0, 8, 16, 1);
+  r(g, P.green, 0, 9, 16, 1); r(g, P.green2, 0, 10, 16, 3); r(g, '#235f58', 0, 12, 16, 1);
+  r(g, P.green3, 0, 13, 16, 2); r(g, '#0f2c2d', 0, 15, 16, 1);
+  r(g, P.green3, 7, 3, 1, 5); r(g, P.greenHi, 8, 3, 1, 1); r(g, P.green3, 15, 3, 1, 5); r(g, P.greenHi, 0, 3, 1, 1);
+  r(g, P.green3, 3, 9, 1, 4); r(g, P.green3, 11, 9, 1, 4);
+  r(g, '#7ad9c0', 1, 4, 2, 1); r(g, '#7ad9c0', 9, 4, 2, 1);
+  if (v === 1) { r(g, P.cop3, 0, 9, 16, 1); r(g, P.copHi, 0, 10, 16, 1); r(g, P.cop, 0, 11, 16, 1); r(g, P.cop2, 0, 12, 16, 1); r(g, P.cop3, 5, 10, 1, 3); r(g, P.steelHi, 6, 10, 2, 1); r(g, P.steel2, 6, 11, 2, 2); }   // pipe with a clamp
+  if (v === 2) { r(g, P.green3, 3, 4, 10, 8); r(g, P.out, 4, 5, 8, 6); for (let i = 0; i < 3; i++) r(g, P.green2, 4, 5 + i * 2, 8, 1); r(g, P.greenHi, 3, 12, 10, 1); }   // vent
+  if (v === 3) { r(g, '#1c4a47', 10, 8, 3, 5); r(g, '#1c4a47', 11, 5, 1, 3); r(g, '#235f58', 10, 13, 2, 1); } // grime drip
+}
+function topTile(g, mask, rng) {
+  r(g, '#1b2c34', 0, 0, 16, 16);
+  for (let i = 0; i < 8; i++) r(g, rng() < 0.5 ? '#21353e' : '#17262d', Math.floor(rng() * 16), Math.floor(rng() * 16), 2, 1);
+  const rim = '#3d9a86', rim2 = '#255a58';
+  if (mask & 1) { r(g, rim, 0, 0, 16, 1); r(g, rim2, 0, 1, 16, 1); }
+  if (mask & 4) { r(g, rim2, 0, 14, 16, 1); r(g, rim, 0, 15, 16, 1); }
+  if (mask & 8) { r(g, rim, 0, 0, 1, 16); r(g, rim2, 1, 0, 1, 16); }
+  if (mask & 2) { r(g, rim2, 14, 0, 1, 16); r(g, rim, 15, 0, 1, 16); }
+}
+
+function buildTiles(scene) {
+  const n = T.COUNT, tex = scene.textures.createCanvas('tiles', n * 18, 18), ctx = tex.context;
+  const rng = mulberry32(1337);
+  for (let i = 0; i < n; i++) {
+    const c = mk(16, 16), g = c.getContext('2d');
+    if (i < 8) floorTile(g, i, rng);
+    else if (i < 12) faceTile(g, i - 8);
+    else if (i < 28) topTile(g, i - 12, rng);
+    else if (i === T.AO) {
+      for (let y = 0; y < 9; y++) { g.fillStyle = `rgba(5,7,14,${0.5 * (1 - y / 9)})`; g.fillRect(0, y, 16, 1); }
+    } else if (i === T.RUG) {
+      // shop carpet: calm weave with a faint diamond
+      r(g, '#5a2f3c', 0, 0, 16, 16);
+      for (let y = 0; y < 16; y += 2) r(g, '#62333f', 0, y, 16, 1);
+      [[7, 3], [6, 4], [9, 4], [5, 5], [10, 5], [4, 6], [11, 6], [4, 9], [11, 9], [5, 10], [10, 10], [6, 11], [9, 11], [7, 12]].forEach(([x, y]) => r(g, '#74404a', x, y, x === 7 ? 2 : 1, 1));
+      r(g, '#74404a', 3, 7, 1, 2); r(g, '#74404a', 12, 7, 1, 2);
+    } else if (i === T.BOSSF) {
+      r(g, '#2b2a3f', 0, 0, 16, 16); r(g, '#33324a', 0, 0, 15, 1); r(g, '#33324a', 0, 0, 1, 15);
+      r(g, '#1e1d2e', 0, 15, 16, 1); r(g, '#1e1d2e', 15, 0, 1, 16);
+      r(g, '#312c44', 7, 7, 2, 2);
+    } else if (i === T.HAZ) {
+      floorTile(g, 0, rng);
+      for (let k = -16; k < 16; k += 6) { g.fillStyle = '#a8862e'; for (let y = 4; y < 12; y++) g.fillRect(k + y, y, 3, 1); }
+      r(g, '#1a1f30', 0, 3, 16, 1); r(g, '#1a1f30', 0, 12, 16, 1);
+    }
+    // extrude 1px so tiles never show seams
+    const x = 1 + i * 18;
+    ctx.drawImage(c, x, 1);
+    ctx.drawImage(c, 0, 0, 1, 16, x - 1, 1, 1, 16); ctx.drawImage(c, 15, 0, 1, 16, x + 16, 1, 1, 16);
+    ctx.drawImage(c, 0, 0, 16, 1, x, 0, 16, 1); ctx.drawImage(c, 0, 15, 16, 1, x, 17, 16, 1);
+    tex.add('t' + i, 0, x, 1, 16, 16);
+  }
+  tex.refresh();
+}
+
+function buildSoft(scene) {
+  // soft round glow
+  let tex = scene.textures.createCanvas('glow', 64, 64), g = tex.context;
+  let grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.14)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64); tex.refresh();
+  // vignette
+  tex = scene.textures.createCanvas('vignette', VIEW_W / 2, VIEW_H / 2); g = tex.context;
+  const w = VIEW_W / 2, h = VIEW_H / 2;
+  grd = g.createRadialGradient(w / 2, h / 2, h * 0.45, w / 2, h / 2, w * 0.72);
+  grd.addColorStop(0, 'rgba(4,6,12,0)'); grd.addColorStop(1, 'rgba(4,6,12,0.78)');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h); tex.refresh();
+  // red edge flash for damage
+  tex = scene.textures.createCanvas('hurt', VIEW_W / 2, VIEW_H / 2); g = tex.context;
+  grd = g.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, w * 0.7);
+  grd.addColorStop(0, 'rgba(255,40,90,0)'); grd.addColorStop(1, 'rgba(255,40,90,0.75)');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h); tex.refresh();
+}
+
+function bulletArt(s) {
+  const core = (g, c1, c2, rad) => { disc(g, c1, rad + 0.5, rad + 0.5, rad + 0.5); disc(g, c2, rad + 0.5, rad + 0.5, rad - 0.6); disc(g, P.white, rad + 0.5, rad + 0.5, rad - 1.7); };
+  s.add('b_bolt', 6, 6, g => core(g, P.amber2, P.amber, 2.5), null);
+  s.add('b_rivet', 6, 3, g => { r(g, P.amber2, 0, 0, 6, 3); r(g, P.amber, 1, 0, 5, 3); r(g, P.white, 3, 1, 3, 1); }, null);
+  s.add('b_pellet', 4, 4, g => { disc(g, P.amber2, 2, 2, 2); r(g, P.white, 1, 1, 2, 2); }, null);
+  s.add('b_needle', 14, 3, g => { r(g, P.cyan2, 0, 0, 14, 3); r(g, P.cyan, 2, 0, 12, 3); r(g, P.white, 4, 1, 10, 1); }, null);
+  s.add('b_bomb', 8, 8, g => { disc(g, P.olive2, 4, 4, 4); disc(g, P.olive, 4, 4, 3); r(g, P.amber, 3, 3, 2, 2); r(g, P.white, 2, 2, 1, 1); }, P.out);
+  s.add('b_disc', 9, 9, g => { disc(g, P.steelHi, 4.5, 4.5, 4.5); disc(g, P.steel2, 4.5, 4.5, 2.6); disc(g, P.white, 4.5, 4.5, 1); [[4, 0], [8, 4], [4, 8], [0, 4]].forEach(([x, y]) => r(g, P.white, x, y, 1, 1)); }, null);
+  s.add('b_frost', 6, 6, g => core(g, P.ice3, P.ice2, 2.5), null);
+  s.add('b_flame', 8, 8, g => { disc(g, P.fire2, 4, 4, 4); disc(g, P.fire, 4, 4, 3); disc(g, P.fireHi, 4, 4, 1.8); }, null);
+  s.add('b_arc', 7, 5, g => { r(g, P.purpleHi, 0, 1, 7, 3); r(g, P.cyan, 1, 0, 5, 5); r(g, P.white, 2, 1, 4, 3); }, null);
+  s.add('b_missile', 7, 5, g => { r(g, P.gold2, 0, 1, 5, 3); r(g, P.gold, 1, 1, 5, 3); r(g, P.red, 5, 1, 2, 3); r(g, P.fireHi, 0, 2, 1, 1); }, P.out);
+  s.add('b_sun', 14, 5, g => { r(g, P.gold, 0, 0, 14, 5); r(g, P.goldHi, 1, 1, 13, 3); r(g, P.white, 3, 2, 11, 1); }, null);
+  s.add('b_seven', 7, 7, g => core(g, P.gold2, P.gold, 3), null);
+  s.add('b_shard', 5, 5, g => { r(g, P.steelHi, 2, 0, 1, 5); r(g, P.steelHi, 0, 2, 5, 1); r(g, P.white, 2, 2, 1, 1); }, null);
+  s.add('b_duck', 9, 8, g => { disc(g, P.gold, 4, 5, 3.4); disc(g, P.gold, 6.5, 2.5, 2.4); r(g, P.goldHi, 2, 3, 3, 1); r(g, P.dk3, 7, 2, 1, 1); r(g, P.fire, 8, 3, 1, 1); r(g, P.gold2, 1, 7, 6, 1); }, P.out);
+  s.add('b_toast', 7, 7, g => { r(g, P.wood, 0, 0, 7, 7); r(g, P.goldHi, 1, 1, 5, 5); r(g, P.woodHi, 2, 2, 3, 3); }, P.out);
+  s.add('b_toastb', 7, 7, g => { r(g, P.wood3, 0, 0, 7, 7); r(g, P.dk, 1, 1, 5, 5); r(g, P.fire, 2, 2, 1, 1); r(g, P.fire2, 4, 4, 1, 1); }, P.out);
+  s.add('b_wrench', 11, 11, g => { for (let i = 2; i < 9; i++) r(g, P.steel, i, i, 2, 1); r(g, P.steelHi, 0, 0, 3, 1); r(g, P.steelHi, 0, 0, 1, 3); r(g, P.steel, 0, 2, 3, 1); r(g, P.steel, 2, 0, 1, 3); r(g, P.steelHi, 8, 10, 3, 1); r(g, P.steelHi, 10, 8, 1, 3); r(g, P.steel, 8, 8, 2, 2); }, P.out);
+  s.add('b_bubble', 11, 11, g => { ring(g, P.ice, 5.5, 5.5, 5.5, 4.3); g.fillStyle = 'rgba(160,232,255,0.22)'; g.beginPath(); g.arc(5.5, 5.5, 4.4, 0, 7); g.fill(); r(g, P.white, 3, 2, 2, 1); r(g, P.white, 2, 3, 1, 2); }, null);
+  s.add('b_kernel', 5, 5, g => { disc(g, P.gold2, 2.5, 2.5, 2.5); disc(g, P.gold, 2.3, 2.2, 1.6); r(g, P.goldHi, 1, 1, 1, 1); }, null);
+  s.add('b_popcorn', 7, 7, g => { disc(g, P.white, 2.5, 2.5, 2.2); disc(g, P.white, 4.6, 3, 2.2); disc(g, P.cream, 3.4, 4.8, 2); r(g, P.gold, 3, 3, 1, 1); }, null);
+  s.add('b_steam', 8, 8, g => { disc(g, P.steelHi, 4, 4, 4); disc(g, P.white, 4, 4, 3); }, null);
+  s.add('b_coin', 7, 7, g => { ring(g, P.cop, 3.5, 3.5, 3.5, 1.4); r(g, P.copHi, 2, 1, 2, 1); r(g, P.copHi, 1, 2, 1, 2); }, null);
+  s.add('b_disco', 6, 6, g => { disc(g, P.white, 3, 3, 3); r(g, P.steelHi, 1, 3, 4, 1); r(g, P.steelHi, 3, 1, 1, 4); }, null);
+  s.add('b_shrink', 10, 5, g => { ring(g, '#8cf08a', 2.5, 2.5, 2.5, 1.4); ring(g, '#c8ffc0', 6.5, 2.5, 2, 1); r(g, P.white, 8, 2, 2, 1); }, null);
+  s.add('b_orb', 9, 9, g => { disc(g, P.cyan2, 4.5, 4.5, 4.5); disc(g, P.cyan, 4.5, 4.5, 3.4); disc(g, P.white, 4, 4, 1.6); }, null);
+  s.add('b_hole', 15, 15, g => { disc(g, P.purple2, 7.5, 7.5, 7.5); disc(g, '#1a0f2e', 7.5, 7.5, 6); disc(g, P.out, 7.5, 7.5, 4.2); r(g, P.purpleHi, 2, 5, 2, 1); r(g, P.purpleHi, 11, 9, 2, 1); r(g, P.purple, 6, 1, 3, 1); r(g, P.purple, 6, 13, 3, 1); r(g, P.white, 10, 3, 1, 1); r(g, P.white, 4, 11, 1, 1); }, null);
+  s.add('e_bullet', 9, 9, g => { disc(g, '#6a1038', 4.5, 4.5, 4.5); disc(g, P.pink, 4.5, 4.5, 3.6); disc(g, P.pinkHi, 4.5, 4.5, 2.3); disc(g, P.white, 4.5, 4.5, 1.3); }, null);
+  s.add('e_big', 13, 13, g => { disc(g, '#6a1038', 6.5, 6.5, 6.5); disc(g, P.pink2, 6.5, 6.5, 5.6); disc(g, P.pink, 6.5, 6.5, 4.6); disc(g, P.pinkHi, 6.5, 6.5, 3); disc(g, P.white, 6.5, 6.5, 1.7); }, null);
+}
+
+export function buildArt(scene) {
+  buildTiles(scene);
+  buildSoft(scene);
+  const s = new Sheet(scene, 'atlas', 512);
+
+  // player: idle (2), blink, walk (4), roll (4)
+  const botFrame = (name, legs, bob, blink) => s.add(name, BOT.w, BOT.h, g => {
+    const body = blink ? BOT.body.map((row, i) => BOT.blink[i] || row) : BOT.body;
+    pm(g, BOT.legs[legs], 0, BOT.h - BOT.legs[legs].length); pm(g, body, 0, bob);
+  });
+  botFrame('bot_i0', 'stand', 0); botFrame('bot_i1', 'squat', 1); botFrame('bot_blink', 'stand', 0, true);
+  botFrame('bot0', 'squat', 1); botFrame('bot1', 'stepA', 0); botFrame('bot2', 'squat', 1); botFrame('bot3', 'stepB', 0);
+  let mark = ROLL_MARK;
+  for (let f = 0; f < 4; f++) { const m = mark; s.add('roll' + f, 12, 12, g => { pm(g, ROLL_SHELL); pm(g, m); }); mark = rot90(mark); }
+  for (const id in ENEMY_ART) { s.map(id + '0', ENEMY_ART[id][0]); s.map(id + '1', ENEMY_ART[id][1]); }
+  s.add('boss0', 44, 44, g => boss(g, 0), P.out, true); s.add('boss1', 44, 44, g => boss(g, 1), P.out, true);
+  s.add('cruc0', 44, 44, g => crucible(g, 0), P.out, true); s.add('cruc1', 44, 44, g => crucible(g, 1), P.out, true);
+  s.add('ward0', 44, 44, g => warden(g, 0), P.out, true); s.add('ward1', 44, 44, g => warden(g, 1), P.out, true);
+  s.add('shred0', 46, 44, g => shredder(g, 0), P.out, true); s.add('shred1', 46, 44, g => shredder(g, 1), P.out, true);
+  s.add('mag0', 44, 45, g => magnetBoss(g, 0), P.out, true); s.add('mag1', 44, 45, g => magnetBoss(g, 1), P.out, true);
+  s.add('stamp0', 44, 45, g => stamper(g, 0), P.out, true); s.add('stamp1', 44, 45, g => stamper(g, 1), P.out, true);
+
+  for (const id of Object.keys(GUNS)) s.map('gun_' + id, GUN_ART[id]);
+  for (const id of Object.keys(ITEMS)) { if (ITEM_ART[id]) s.add('it_' + id, 11, 11, ITEM_ART[id], P.out, true); else s.map('it_' + id, ITEM_MAPS[id]); }
+
+  bulletArt(s);
+
+  const EMPTY = { r: '5', R: '5', Q: '5', q: '9', w: '9' };
+  s.map('h_full', HEART); s.map('h_empty', HEART, EMPTY);
+  s.add('h_half', 13, 11, g => { pm(g, HEART.map(row => row.slice(0, 7))); pm(g, HEART.map(row => '.......' + row.slice(7)), 0, 0, EMPTY); });
+  s.map('key', KEY);
+  s.map('keeper0', KEEPER[0]); s.map('keeper1', KEEPER[1]);
+  s.map('scrap0', SCRAP_BITS[0]); s.map('scrap1', SCRAP_BITS[1]); s.map('scrap_ic', SCRAP_IC);
+  s.map('ammo', AMMO);
+  s.map('emp', EMP);
+  const CHEST_PAL = {
+    common: { 1: 'H', 2: 'W', 3: 'X', 4: 'Z', a: 'p', b: 'o', c: 'O', L: 'Y', M: 'y' },
+    rare: { 1: 'h', 2: 'S', 3: 's', 4: 'U', a: 'I', b: '6', c: 'B', L: 'B', M: 'I' },
+    epic: { 1: 'l', 2: 'v', 3: 'V', 4: 'P', a: 'j', b: 'g', c: 'G', L: 'v', M: 'n' },
+    legendary: { 1: 'j', 2: 'g', 3: 'G', 4: 'J', a: 'w', b: 'a', c: 'A', L: 'y', M: 'w' },
+  };
+  for (const rar of RARITY_ORDER) { s.map('chest_' + rar + '_c', chestRows(rar, false), CHEST_PAL[rar]); s.map('chest_' + rar + '_o', chestRows(rar, true), CHEST_PAL[rar]); }
+  s.map('crate', CRATE); s.map('barrel', BARREL); s.add('pedestal', 16, 10, pedestal, P.out, true);
+  s.add('slot0', 24, 32, g => slotMachine(g, 0), P.out, true); s.add('slot1', 24, 32, g => slotMachine(g, 1), P.out, true);
+  s.add('hatch_c', 24, 24, g => hatch(g, false), P.out, true); s.add('hatch_o', 24, 24, g => hatch(g, true), P.out, true);
+  s.add('lamp', 7, 8, lamp);
+  s.add('gate_h', 16, 16, g => gate(g, false), null); s.add('gate_v', 16, 16, g => gate(g, true), null);
+  for (const k of SYMBOLS) s.add('sym_' + k, 14, 14, SYM[k], P.out, true);
+
+  // effects (no outline)
+  s.add('px', 2, 2, g => r(g, P.white, 0, 0, 2, 2), null);
+  s.add('px1', 1, 1, g => r(g, P.white, 0, 0, 1, 1), null);
+  s.add('smoke', 8, 8, g => { disc(g, P.white, 4, 4, 4); }, null);
+  s.add('shell', 3, 2, g => { r(g, P.amber2, 0, 0, 3, 2); r(g, P.amber, 0, 0, 2, 1); }, null);
+  s.add('chip', 2, 2, g => { r(g, P.white, 0, 0, 2, 2); }, null);
+  s.add('bit', 2, 2, g => { r(g, P.white, 0, 0, 2, 1); r(g, '#b0b0b0', 0, 1, 2, 1); }, null);
+  s.add('shadow', 14, 6, g => { g.fillStyle = 'rgba(0,0,0,0.38)'; g.beginPath(); g.ellipse(7, 3, 7, 3, 0, 0, 7); g.fill(); }, null);
+  s.add('flash', 11, 9, g => { r(g, P.white, 0, 3, 7, 3); r(g, P.white, 2, 2, 4, 5); r(g, P.white, 7, 4, 4, 1); r(g, P.white, 3, 0, 2, 9); }, null);
+  s.add('ringfx', 31, 31, g => { ring(g, P.white, 15.5, 15.5, 15.5, 13.6); }, null);
+  s.add('cross', 13, 13, g => {
+    r(g, P.white, 6, 0, 1, 4); r(g, P.white, 6, 9, 1, 4); r(g, P.white, 0, 6, 4, 1); r(g, P.white, 9, 6, 4, 1); r(g, P.amber, 6, 6, 1, 1);
+  });
+  s.add('core', 5, 5, g => { disc(g, P.pink, 2.5, 2.5, 2.5); disc(g, P.white, 2.5, 2.5, 1.5); }, P.out);
+  s.add('note', 5, 7, g => { r(g, P.white, 3, 0, 1, 5); r(g, P.white, 4, 0, 1, 2); r(g, P.white, 1, 4, 3, 3); r(g, P.white, 0, 5, 1, 1); }, null);
+  s.add('scorch', 12, 6, g => { g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(6, 3, 6, 3, 0, 0, 7); g.fill(); g.clearRect(1, 0, 1, 1); g.clearRect(10, 5, 1, 1); g.clearRect(4, 5, 1, 1); }, null);
+  s.add('bolt_ic', 5, 8, g => { r(g, P.amber, 2, 0, 3, 3); r(g, P.amber, 1, 3, 3, 2); r(g, P.amber, 0, 5, 3, 3); }, P.out);
+  s.done();
+  if (s.y + s.rowH > s.size) console.warn('sprite sheet is full', s.y + s.rowH);
+  if (window.__debug) window.__atlasUsed = s.y + s.rowH;
+}
+
+// The mouse pointer is a real system cursor, so it never lags behind the mouse.
+export function cursorCss(color = '#ffffff') {
+  const c = mk(32, 32), g = c.getContext('2d');
+  const bar = (x, y, w, h) => { g.fillStyle = '#0b0e16'; g.fillRect(x - 1, y - 1, w + 2, h + 2); };
+  const fill = (x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+  const parts = [[15, 3, 2, 9], [15, 20, 2, 9], [3, 15, 9, 2], [20, 15, 9, 2]];
+  parts.forEach(p => bar(...p)); bar(15, 15, 2, 2);
+  parts.forEach(p => fill(...p)); g.fillStyle = '#ffd76a'; g.fillRect(15, 15, 2, 2);
+  return 'url(' + c.toDataURL() + ') 16 16, crosshair';
+}
