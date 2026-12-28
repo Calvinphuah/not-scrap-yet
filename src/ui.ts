@@ -194,6 +194,8 @@ export class UIScene extends Phaser.Scene {
   setOn!: boolean;
   /** settings were opened straight from the game (Esc), so closing them goes back to the game */
   setQuick!: boolean;
+  /** when the menu was last opened (performance.now) */
+  menuAt = 0;
   restartBtn!: SetBtn;
   /** the Restart run button was clicked once and waits for a second click */
   restartArmed!: boolean;
@@ -1312,6 +1314,7 @@ export class UIScene extends Phaser.Scene {
     if (this.paused || this.setOn || this.mapOn || this.overOn || this.skipEscape || g.over || g.leaving) return;
     this.setPaused(true);
     this.setQuick = true;
+    this.menuAt = performance.now();
     this.openSettings(true);
   }
 
@@ -1446,7 +1449,8 @@ export class UIScene extends Phaser.Scene {
       if (this.paused) this.setPaused(false);
       this.setMap(true);
     } else if (this.setOn) {
-      if (hit('pause') && !rebinding()) this.openSettings(false);
+      // (an Esc that both left full screen and reached the game must not open the menu and close it again)
+      if (hit('pause') && !rebinding() && performance.now() - this.menuAt > 300) this.openSettings(false);
       else if (this.setQuick && hit('inv') && !rebinding()) {
         // from the quick menu, the inventory key goes on to the inventory
         this.setQuick = false;

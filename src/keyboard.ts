@@ -12,9 +12,11 @@ export interface KeyState {
   grab: ((code: string) => void) | null;
   /** called with every key press */
   any: ((code: string) => void)[];
+  /** when the game last heard Esc or Tab go down (performance.now): the keys that can move the focus */
+  last: number;
 }
 
-export const K: KeyState = { down: {}, hit: {}, game: {}, grab: null, any: [] };
+export const K: KeyState = { down: {}, hit: {}, game: {}, grab: null, any: [], last: 0 };
 
 /** One name per key: `event.code` where the browser gives it, worked out from `event.key` otherwise. */
 function norm(e: KeyboardEvent): string {
@@ -38,6 +40,7 @@ function norm(e: KeyboardEvent): string {
 window.addEventListener(
   'keydown',
   (e) => {
+    if (e.key === 'Escape' || e.key === 'Tab') K.last = performance.now();
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const c = norm(e);
     for (let i = K.any.length - 1; i >= 0; i--) K.any[i](c);
