@@ -3321,6 +3321,12 @@ export class GameScene extends Phaser.Scene {
     carry.bossOrder = this.bossOrder;
     carry.shopSeen = this.shopSeen;
     spr.setDepth(pl.y - 1);
+    // the player is frozen while leaving, so its sprites are moved by hand: stand still, gun away
+    pl.gunSpr.setVisible(false);
+    pl.gunSpr2.setVisible(false);
+    pl.shadow.setVisible(false);
+    pl.spr.setFrame('bot_i0').setFlipX(false).setAlpha(1).setScale(1).setDepth(pl.y);
+    pl.spr.setPosition(pl.x, pl.y - 8);
     this.tweens.add({ targets: beam, alpha: 0.5, scaleY: 7, duration: 500 });
     this.fx.ring(spr.x, spr.y, 3, 0x7ef4ff, 400);
     // the platform climbs and takes the robot with it
@@ -3329,19 +3335,20 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: ride,
       t: 1,
-      duration: 1000,
-      delay: 250,
-      ease: 'Cubic.easeIn',
+      duration: 1100,
+      delay: 150,
+      ease: 'Quad.easeIn',
       onUpdate: () => {
         const up = ride.t * 150;
         spr.y = from.y - up;
         pl.y = from.py - up;
         pl.x = spr.x;
+        pl.spr.setPosition(pl.x, pl.y - 8);
         if (Math.random() < 0.5) this.fx.sparks(spr.x + (Math.random() - 0.5) * 40, spr.y + 20, 0x7ef4ff, 1);
       },
     });
-    this.time.delayedCall(800, () => this.cameras.main.fadeOut(450, 10, 13, 20));
-    this.time.delayedCall(1300, () => this.scene.restart({ floor: this.floor + 1, carry }));
+    this.time.delayedCall(950, () => this.cameras.main.fadeOut(400, 10, 13, 20));
+    this.time.delayedCall(1400, () => this.scene.restart({ floor: this.floor + 1, carry }));
   }
   /** What the player should be doing right now, for the HUD. */
   goalText(): string {

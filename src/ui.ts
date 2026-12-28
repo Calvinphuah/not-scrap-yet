@@ -485,16 +485,23 @@ export class UIScene extends Phaser.Scene {
     g.clear();
     this.gadIcon.setVisible(!!pl.gadget);
     // the spare gadget sits above the box, small
+    // (on touch screens the box sits under the hearts, so the spare goes to its right instead of above it)
+    const onTouch = !!(this.g && this.g.inp && this.g.inp.touch);
     const sp = pl.gadget ? pl.gadget2 : null,
-      gy = (this.g && this.g.inp && this.g.inp.touch ? 84 : VIEW_H - 62) - 16;
+      gx = onTouch ? 76 : 26,
+      gy = onTouch ? 98 : VIEW_H - 62 - 16;
     this.gad2Icon.setVisible(!!sp);
     this.gad2T.setVisible(!!sp);
     if (sp) {
       this.gad2Icon
         .setFrame(itemIcon(sp.id))
-        .setPosition(26, gy)
+        .setPosition(gx, gy)
         .setAlpha(sp.cd <= 0 ? 1 : 0.4);
-      this.gad2T.setPosition(44, gy).setOrigin(0, 0.5);
+      const inp = this.g.inp;
+      this.gad2T
+        .setText(inp.touch ? 'spare' : inp.usingPad ? 'D-pad up: swap' : 'X: swap')
+        .setPosition(gx + 18, gy)
+        .setOrigin(0, 0.5);
     }
     if (!pl.gadget) {
       if (this.gadKey) this.gadKey.setVisible(false);
@@ -516,7 +523,7 @@ export class UIScene extends Phaser.Scene {
     g.fillStyle(0x3a3020, 1).fillRect(x + 2, y + 46, 40, 4);
     g.fillStyle(0xffd76a, 1).fillRect(x + 2, y + 46, even(40 * p), 4);
     this.gadKey.setPosition(x + 50, y + 30);
-    const kn = keyName('gadget').toUpperCase();
+    const kn = touch ? 'ITEM' : keyName('gadget').toUpperCase();
     if (this.gadKeyS !== kn) {
       this.gadKeyS = kn;
       this.gadKey.setText(kn);
@@ -1432,7 +1439,7 @@ export class UIScene extends Phaser.Scene {
             12,
             10,
             'Left thumb: move\nRight thumb: aim and shoot\nROLL: dodge through bullets\nUSE: open chests, buy, spin\nGUN: next gun   EMP: wipe bullets',
-            { outline: false, gap: 8 },
+            { outline: false, gap: 0 },
           ),
         );
       }

@@ -374,7 +374,10 @@ export class Player {
       const old = this.gadget;
       if (old && !this.gadget2) {
         this.gadget2 = { id, cd: 0, max: ITEM_DEFS[id].cd! };
-        this.scene.toast('Spare gadget stored.  X swaps gadgets', '#ffd76a');
+        this.scene.toast(
+          'Spare gadget stored.  ' + (this.scene.inp.touch ? 'SWAP' : 'X') + ' swaps gadgets',
+          '#ffd76a',
+        );
         return;
       }
       if (old) this.scene.dropGadget(old, this.x, this.y);

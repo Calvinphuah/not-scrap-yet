@@ -79,6 +79,7 @@ export class Input {
       { id: 'emp', x: 826, y: 214, r: 28, label: 'EMP' },
       { id: 'reload', x: 742, y: 262, r: 26, label: 'LOAD' },
       { id: 'gadget', x: 760, y: 194, r: 26, label: 'ITEM' },
+      { id: 'swapG', x: 688, y: 208, r: 26, label: 'SWAP' },
     ];
     scene.input.addPointer(2);
     scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -106,6 +107,7 @@ export class Input {
         if (b.id === 'emp') this.emp = true;
         if (b.id === 'reload') this.reload = true;
         if (b.id === 'gadget') this.gadget = true;
+        if (b.id === 'swapG') this.swapG = true;
       }
       if (hitBtn || p.downY < 70) continue;
       if (p.downX < 430) {
@@ -202,6 +204,7 @@ export class Input {
       if (just(3)) this.swap += 1;
       if (just(10) || just(11)) this.emp = true;
       if (just(9)) this.pause = true;
+      if (just(12)) this.swapG = true; // d-pad up: swap gadgets
       if (just(14)) this.swap -= 1;
       if (just(15)) this.swap += 1;
     }
