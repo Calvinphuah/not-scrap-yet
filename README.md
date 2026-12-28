@@ -91,3 +91,9 @@ The build is a plain static site. On Cloudflare Pages, connect this repository a
 
 - Build command: `npm run build`
 - Build output directory: `dist`
+
+## Licence
+
+[MIT](LICENSE) © Calvin Phuah.
+
+The game bundles [Phaser](https://phaser.io) (MIT) and the [Tiny5](https://fonts.google.com/specimen/Tiny5) font (SIL Open Font License).

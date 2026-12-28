@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "A top-down roguelike shooter that runs in the browser.",
+  "license": "MIT",
+  "author": "Calvin Phuah",
   "type": "module",
   "scripts": {
     "dev": "vite",
