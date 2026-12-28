@@ -210,18 +210,42 @@ export function setRollToPointer(on: boolean): void {
   write('scrapvault.rollAim', on ? '1' : '0');
 }
 
+/** The Keyboard Lock API (Chrome, Edge): lets a full-screen page receive Esc instead of the browser. */
+type KeyLock = { lock?: (keys: string[]) => Promise<void>; unlock?: () => void };
+const keyLock = (): KeyLock | undefined => (navigator as Navigator & { keyboard?: KeyLock }).keyboard;
+
+let leftByButton = false;
 export function toggleFull(fail?: () => void): void {
   try {
     const d = document;
     if (d.fullscreenElement) {
+      leftByButton = true;
       d.exitFullscreen();
       return;
     }
     const p = d.documentElement.requestFullscreen();
-    if (p && p.catch) p.catch(() => fail && fail());
+    if (p && p.then)
+      p.then(() => {
+        // In full screen the browser normally keeps Esc for itself. Where it can be asked for, Esc opens the menu
+        // as usual (holding Esc still leaves full screen).
+        const kb = keyLock();
+        if (kb && kb.lock) kb.lock(['Escape']).catch(() => undefined);
+      }).catch(() => fail && fail());
   } catch {
     if (fail) fail();
   }
+}
+/** Calls back when full screen ends some other way than the game's own button (Esc, usually). */
+export function onFullScreenLeft(fn: () => void): () => void {
+  const h = () => {
+    if (document.fullscreenElement) return;
+    const kb = keyLock();
+    if (kb && kb.unlock) kb.unlock();
+    if (!leftByButton) fn();
+    leftByButton = false;
+  };
+  document.addEventListener('fullscreenchange', h);
+  return () => document.removeEventListener('fullscreenchange', h);
 }
 export const isFull = (): boolean => !!document.fullscreenElement;
 

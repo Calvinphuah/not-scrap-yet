@@ -29,6 +29,7 @@ import {
   rollToPointer,
   setRollToPointer,
   toggleFull,
+  onFullScreenLeft,
   isFull,
   SHAKE_NAMES,
   shakeLevel,
@@ -191,6 +192,10 @@ export class UIScene extends Phaser.Scene {
   gadX!: number;
   setBtns!: SetBtn[];
   setOn!: boolean;
+  /** settings were opened straight from the game (Esc), so closing them goes back to the game */
+  setQuick!: boolean;
+  /** the small "Esc: menu" label under the map, which can also be clicked */
+  menuT!: PText;
   paused!: boolean;
   mapCells!: MapCell[];
   mapOn!: boolean;
@@ -303,6 +308,10 @@ export class UIScene extends Phaser.Scene {
     this.mini = this.add.graphics();
     this.levelT = this.txt(W - 16, 0, '', { color: COPPER }).setOrigin(1, 0);
     this.goalT = this.txt(W - 16, 0, '', { color: '#7ef4ff' }).setOrigin(1, 0);
+    this.menuT = this.txt(W - 16, 0, 'Esc: menu', { color: DIM }).setOrigin(1, 0);
+    // leaving full screen with Esc should not leave the game running behind your back
+    const stop = onFullScreenLeft(() => this.openMenu());
+    this.events.once('shutdown', stop);
 
     // gun panel
     this.gunG = this.add.graphics();
@@ -404,6 +413,17 @@ export class UIScene extends Phaser.Scene {
       }
       if (this.overOn) {
         if (this.overReady) this.g.restartRun();
+        return;
+      }
+      // the "Esc: menu" label is a button too, for when the key is taken by something else
+      if (
+        !p.wasTouch &&
+        p.x > this.menuT.x - 84 &&
+        p.x <= this.menuT.x &&
+        p.y >= this.menuT.y - 4 &&
+        p.y < this.menuT.y + 16
+      ) {
+        this.openMenu();
         return;
       }
       const inside = (b: Rect) => p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
@@ -1228,6 +1248,7 @@ export class UIScene extends Phaser.Scene {
     this.setBackT = T(32, H - 47, '', { color: DIM }).setOrigin(0, 0.5);
     this.setC = c;
     this.setOn = false;
+    this.setQuick = false;
   }
   refreshSettings() {
     const g = this.setG;
@@ -1238,7 +1259,11 @@ export class UIScene extends Phaser.Scene {
       if (b.key) b.t.setText(this.grabId === b.key ? '...' : keyName(b.key));
       b.t.setColor(on ? GOLD : INK);
     }
-    this.setBackT.setText('Esc or ' + keyName('pause') + ': back');
+    this.setBackT.setText(
+      this.setQuick
+        ? 'Esc: back to the game      ' + keyName('inv') + ': inventory'
+        : 'Esc or ' + keyName('pause') + ': back',
+    );
   }
   openSettings(on: boolean) {
     if (!on) {
@@ -1250,7 +1275,18 @@ export class UIScene extends Phaser.Scene {
     if (on) {
       this.setMsg.setText('');
       this.refreshSettings();
+    } else if (this.setQuick) {
+      this.setQuick = false;
+      this.setPaused(false);
     } else if (this.paused) this.refreshPause();
+  }
+  /** Esc in the game: pause and go straight to the settings. */
+  openMenu() {
+    const g = this.g;
+    if (this.paused || this.setOn || this.mapOn || this.overOn || this.skipEscape || g.over || g.leaving) return;
+    this.setPaused(true);
+    this.setQuick = true;
+    this.openSettings(true);
   }
 
   // ---------------------------------------------------------------- game over
@@ -1385,11 +1421,18 @@ export class UIScene extends Phaser.Scene {
       this.setMap(true);
     } else if (this.setOn) {
       if (hit('pause') && !rebinding()) this.openSettings(false);
-      else if (this.fullBtn.was !== isFull()) {
+      else if (this.setQuick && hit('inv') && !rebinding()) {
+        // from the quick menu, the inventory key goes on to the inventory
+        this.setQuick = false;
+        this.openSettings(false);
+      } else if (this.fullBtn.was !== isFull()) {
         this.fullBtn.was = isFull();
         this.refreshSettings();
       }
-    } else if ((hit('pause') || hit('inv')) && !g.over && !g.leaving) this.setPaused(!this.paused);
+    } else if (this.paused) {
+      if (hit('pause') || hit('inv')) this.setPaused(false);
+    } else if (hit('pause')) this.openMenu();
+    else if (hit('inv') && !g.over && !g.leaving) this.setPaused(true);
     if (this.paused && !this.setOn) {
       const p = this.input.activePointer,
         sl = this.invSlots.find((o) => p.x >= o.x && p.x < o.x + o.w && p.y >= o.y && p.y < o.y + o.h);
@@ -1423,6 +1466,7 @@ export class UIScene extends Phaser.Scene {
     const inp = g.inp,
       tg = this.touchG;
     tg.clear();
+    this.menuT.setVisible(!inp.touch); // touch screens have the pause button instead
     if (inp.touch && !g.over) {
       if (!this.touchT.length) {
         for (const b of inp.buttons)
@@ -1736,6 +1780,7 @@ export class UIScene extends Phaser.Scene {
       panel(mg, ox - 8, oy - 8, L.GW * cw + 16, L.GH * ch + 16, { alpha: 0.6, border: 0x2b3245 });
       this.levelT.setPosition(W - 16, oy + L.GH * ch + 14);
       this.goalT.setPosition(W - 16, oy + L.GH * ch + 30);
+      this.menuT.setPosition(W - 16, oy + L.GH * ch + 46);
       for (const r of L.rooms) {
         if (!r.seen) continue;
         const x = ox + r.cx * cw,
