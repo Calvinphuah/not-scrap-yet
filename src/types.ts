@@ -451,6 +451,9 @@ export interface PlayerCarry {
   claimed?: string[];
 }
 
+/** A whole run between levels: what the player carries, plus the run's boss order and what shops have shown. */
+export type RunCarry = PlayerCarry & { bossOrder?: string[]; shopSeen?: string[] };
+
 /** Anything with a position and a box that the scene can push around the level. */
 export interface Body {
   x: number;

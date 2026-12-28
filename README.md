@@ -26,6 +26,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
+- **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold. Only dying, winning or Restart run in the menu starts over.
 
 | Fight | Boss | Inventory |
 | --- | --- | --- |
@@ -44,7 +45,8 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 | Gadget / swap gadgets | Space / X |
 | Next gun | F, mouse wheel or 1 to 9 |
 | Map and teleport | Tab |
-| Inventory and settings | I (point at a gun or item and click Drop to leave it on the floor) |
+| Inventory | I (point at a gun or item and click Drop to leave it on the floor) |
+| Menu: settings, restart run | Esc |
 
 ## How it is built
 

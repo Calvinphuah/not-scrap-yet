@@ -30,6 +30,7 @@ import { Player } from './player.js';
 import { spawnEnemy, updateEnemy, ENEMY_TINT } from './enemies.js';
 import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
+import { saveRun, clearRun } from './save.js';
 import type { PText } from './ptext.js';
 import { shakeMul, keyName } from './keys.js';
 import type { UIScene } from './ui.js';
@@ -56,12 +57,12 @@ import type {
   RarityId,
   GunSlot,
   ItemDef,
-  PlayerCarry,
+  RunCarry,
   SlotResult,
 } from './types.js';
 
 /** What goes from one level to the next: the player's things, and the order of the bosses for this run. */
-type Carry = PlayerCarry & { bossOrder?: string[]; shopSeen?: string[] };
+type Carry = RunCarry;
 
 /** What a Game scene is started with. */
 interface GameData {
@@ -157,6 +158,8 @@ export class GameScene extends Phaser.Scene {
   bossHurt!: boolean;
   /** the lift has power and can be ridden */
   liftReady!: boolean;
+  /** seconds until the run is next written to the browser's storage */
+  keepT!: number;
   bossSigns!: Phaser.GameObjects.Image[];
   /** guns and items shops have shown this run, so the next shop shows new ones */
   shopSeen!: string[];
@@ -255,6 +258,11 @@ export class GameScene extends Phaser.Scene {
     this.masterUsed = false;
     this.buddy = null;
     this.liftReady = false;
+    this.keepT = 0.5;
+    // closing or refreshing the page keeps the run as it is at that moment
+    const keep = () => this.keepRun();
+    window.addEventListener('pagehide', keep);
+    this.events.once('shutdown', () => window.removeEventListener('pagehide', keep));
     this.pets = {};
     // every rebuild gets the next unit number
     let unit = 1;
@@ -2037,6 +2045,7 @@ export class GameScene extends Phaser.Scene {
     sfx('die');
     pl.die();
     this.saveBest();
+    clearRun();
     this.time.delayedCall(1100, () => {
       const u = this.ui;
       if (u) u.showGameOver(false);
@@ -2051,7 +2060,20 @@ export class GameScene extends Phaser.Scene {
     }
   }
   restartRun() {
+    clearRun();
     this.scene.restart({ floor: 1, carry: null });
+  }
+  /** Everything the run carries right now, as it would be handed to the next level. */
+  runCarry(): Carry {
+    const carry: Carry = this.player.save();
+    carry.bossOrder = this.bossOrder;
+    carry.shopSeen = this.shopSeen;
+    return carry;
+  }
+  /** Keeps the run in the browser, so a refresh comes back to this level with what you hold. */
+  keepRun() {
+    if (this.over || this.leaving || this.player.hp <= 0) return;
+    saveRun(this.floor, this.runCarry());
   }
   // you beat the Warden and climbed out: the run ends here, with the summary screen
   winRun() {
@@ -2060,6 +2082,7 @@ export class GameScene extends Phaser.Scene {
     setIntensity(0);
     sfx('ascend');
     this.saveBest();
+    clearRun();
     this.player.lockT = 99;
     this.player.invT = 99;
     this.cameras.main.flash(500, 255, 240, 220);
@@ -3317,15 +3340,22 @@ export class GameScene extends Phaser.Scene {
     this.floor++;
     this.saveBest();
     this.floor--;
-    const carry: Carry = pl.save();
-    carry.bossOrder = this.bossOrder;
-    carry.shopSeen = this.shopSeen;
-    spr.setDepth(pl.y - 1);
+    const carry = this.runCarry();
+    saveRun(this.floor + 1, carry); // a refresh during the ride lands on the next level
+    spr.setDepth(D.BGLOW - 2); // above the walls, so the lift can leave through the top of the room
     // the player is frozen while leaving, so its sprites are moved by hand: stand still, gun away
     pl.gunSpr.setVisible(false);
     pl.gunSpr2.setVisible(false);
     pl.shadow.setVisible(false);
-    pl.spr.setFrame('bot_i0').setFlipX(false).setAlpha(1).setScale(1).setDepth(pl.y);
+    if (pl.jet) pl.jet.setVisible(false);
+    pl.spr
+      .setFrame('bot_i0')
+      .setFlipX(false)
+      .setAlpha(1)
+      .setScale(1)
+      .setRotation(0)
+      .setVisible(true)
+      .setDepth(D.BGLOW - 1);
     pl.spr.setPosition(pl.x, pl.y - 8);
     this.tweens.add({ targets: beam, alpha: 0.5, scaleY: 7, duration: 500 });
     this.fx.ring(spr.x, spr.y, 3, 0x7ef4ff, 400);
@@ -3339,7 +3369,7 @@ export class GameScene extends Phaser.Scene {
       delay: 150,
       ease: 'Quad.easeIn',
       onUpdate: () => {
-        const up = ride.t * 150;
+        const up = ride.t * 190;
         spr.y = from.y - up;
         pl.y = from.py - up;
         pl.x = spr.x;
@@ -3420,6 +3450,12 @@ export class GameScene extends Phaser.Scene {
     if (!this.over && !this.leaving) {
       this.updateRooms();
       this.updateInteract();
+      // the run is kept every couple of seconds, but not in the middle of a fight
+      this.keepT -= dt;
+      if (this.keepT <= 0 && !this.activeRoom) {
+        this.keepT = 2;
+        this.keepRun();
+      }
     }
   }
 
@@ -3442,8 +3478,10 @@ export class GameScene extends Phaser.Scene {
     const k = 1 - Math.exp(-dt * 10);
     this.offX = (this.offX || 0) + (ox - (this.offX || 0)) * k;
     this.offY = (this.offY || 0) + (oy - (this.offY || 0)) * k;
-    this.camX = pl.x + this.offX;
-    this.camY = pl.y - 8 + this.offY;
+    if (!this.leaving) {
+      this.camX = pl.x + this.offX;
+      this.camY = pl.y - 8 + this.offY;
+    }
     const kd = Math.exp(-dt * 16);
     this.camKX *= kd;
     this.camKY *= kd; // recoil kick springs back

@@ -194,6 +194,9 @@ export class UIScene extends Phaser.Scene {
   setOn!: boolean;
   /** settings were opened straight from the game (Esc), so closing them goes back to the game */
   setQuick!: boolean;
+  restartBtn!: SetBtn;
+  /** the Restart run button was clicked once and waits for a second click */
+  restartArmed!: boolean;
   /** the small "Esc: menu" label under the map, which can also be clicked */
   menuT!: PText;
   paused!: boolean;
@@ -1245,6 +1248,27 @@ export class UIScene extends Phaser.Scene {
       ),
     );
     btn(W - 32 - 150, H - 62, 150, 30, 'BACK', () => this.openSettings(false));
+    // starting over is asked for twice, so a stray click cannot throw a run away
+    this.restartBtn = btn(
+      W - 32 - 150 - 16 - 170,
+      H - 62,
+      170,
+      30,
+      'Restart run',
+      () => {
+        if (!this.restartArmed) {
+          this.restartArmed = true;
+          this.restartBtn.t.setText('Click again');
+          this.setMsg.setText('Restarting throws away this run and starts a new unit on level 1.').setColor('#f39678');
+          return;
+        }
+        this.setQuick = false;
+        this.openSettings(false);
+        this.setPaused(false);
+        this.g.restartRun();
+      },
+      () => this.restartArmed,
+    );
     this.setBackT = T(32, H - 47, '', { color: DIM }).setOrigin(0, 0.5);
     this.setC = c;
     this.setOn = false;
@@ -1272,8 +1296,10 @@ export class UIScene extends Phaser.Scene {
     }
     this.setOn = on;
     this.setC.setVisible(on);
+    this.restartArmed = false;
+    this.restartBtn.t.setText('Restart run');
     if (on) {
-      this.setMsg.setText('');
+      this.setMsg.setText('').setColor(GOLD);
       this.refreshSettings();
     } else if (this.setQuick) {
       this.setQuick = false;

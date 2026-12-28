@@ -80,6 +80,9 @@ export class Player {
   speed!: number;
   fireMul!: number;
   hover!: boolean;
+  /** the flame under the Rocket Boosters, made the first time you hover */
+  jet?: Phaser.GameObjects.Image;
+  jetT = 0;
   magpie!: boolean;
   mods!: BulletMods;
   dmgMul!: number;
@@ -1213,7 +1216,7 @@ export class Player {
         sc.tweens.add({ targets: gh, alpha: 0, duration: 230, onComplete: () => gh.destroy() });
       }
     } else {
-      const moving = this.walkT > 0;
+      const moving = this.walkT > 0 && !this.hover; // hovering: the legs hang still and kick up no dust
       const f = moving ? Math.floor(this.walkT * 11) % 4 : 0;
       if (moving && f !== this.lastF && (f === 1 || f === 3)) sc.fx.dustAt(this.x, this.y, 1);
       this.lastF = f;
@@ -1226,7 +1229,24 @@ export class Player {
     // snap to screen pixels (half a world pixel), the same grid the camera uses, so nothing jitters
     const sx = Math.round(this.x * 2) / 2,
       sy = Math.round(this.y * 2) / 2;
-    this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9));
+    // Rocket Boosters: you float a few pixels up, bobbing, on a jet of flame, over a smaller shadow
+    const hov = this.hover && !rollF ? 5 + Math.round(Math.sin(sc.time.now / 230)) : 0;
+    this.shadow.setScale(hov ? 0.65 : 1).setAlpha(hov ? 0.55 : 1);
+    if (hov) {
+      if (!this.jet) this.jet = sc.add.image(sx, sy, 'glow').setBlendMode('ADD').setTint(0xff9a3c);
+      this.jet
+        .setVisible(true)
+        .setPosition(sx, sy - 3)
+        .setScale(0.34 + Math.random() * 0.1, 0.5 + Math.random() * 0.14)
+        .setAlpha(0.75)
+        .setDepth(this.y - 1);
+      this.jetT -= dt;
+      if (this.jetT <= 0) {
+        this.jetT = 0.05;
+        sc.fx.embers(sx + (Math.random() < 0.5 ? -3 : 3), sy - 1, Math.random() < 0.4 ? 0xffe08a : 0xff9a3c, 1);
+      }
+    } else if (this.jet) this.jet.setVisible(false);
+    this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9 - hov));
     this.spr.setDepth(this.y);
     const blink = this.invT > 0 && Math.floor(this.invT * 14) % 2 === 0;
     this.spr.setAlpha(blink ? 0.35 : 1);
@@ -1236,11 +1256,11 @@ export class Player {
     const ch = this.chargeT > 0 ? this.chargeT / GUNS[this.gun.id].charge! : 0;
     const jx = ch ? (Math.random() - 0.5) * ch * 1.6 : 0,
       jy = ch ? (Math.random() - 0.5) * ch * 1.6 : 0;
-    this.gunSpr.setPosition(sx + cos * (5 - k) + jx, sy - 6 + bob + sin * (4 - k) + jy);
+    this.gunSpr.setPosition(sx + cos * (5 - k) + jx, sy - 6 + bob - hov + sin * (4 - k) + jy);
     this.chargeGlow.setVisible(ch > 0);
     if (ch > 0)
       this.chargeGlow
-        .setPosition(this.x + cos * 15, this.y - 6 + sin * 13)
+        .setPosition(this.x + cos * 15, this.y - 6 - hov + sin * 13)
         .setScale(0.25 + ch * 0.7)
         .setTint(ch >= 0.999 ? 0xffffff : 0xffd0a0)
         .setAlpha(0.5 + ch * 0.4);
@@ -1305,6 +1325,7 @@ export class Player {
 
   die() {
     this.dead = true;
+    if (this.jet) this.jet.setVisible(false);
     this.spr.setVisible(false);
     this.gunSpr.setVisible(false);
     this.gunSpr2.setVisible(false);

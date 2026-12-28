@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { VIEW_W, VIEW_H } from './data.js';
 import { buildArt } from './art.js';
 import { initAudio, sfx } from './audio.js';
+import { loadRun } from './save.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
 import { onAnyKey, moveName, keyName } from './keys.js';
 
@@ -102,7 +103,15 @@ export class TitleScene extends Phaser.Scene {
     }).setOrigin(0.5);
     ptext(this, W - 12, H - 12, 'v1.0', { color: '#5a6680' }).setOrigin(1, 1);
 
-    const start = ptext(this, W / 2, 446, 'CLICK OR TAP TO START', { px: 4, color: '#ffd76a' }).setOrigin(0.5);
+    // a run left unfinished (a refresh, a closed tab) picks up at the start of its level
+    const saved = loadRun();
+    const start = ptext(
+      this,
+      W / 2,
+      446,
+      saved ? 'CLICK OR TAP TO CONTINUE  ·  LEVEL ' + saved.floor : 'CLICK OR TAP TO START',
+      { px: 4, color: '#ffd76a' },
+    ).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.35, duration: 650, yoyo: true, repeat: -1 });
     let best = 0,
       won = false,
@@ -137,7 +146,9 @@ export class TitleScene extends Phaser.Scene {
       initAudio();
       sfx('get');
       this.cameras.main.fadeOut(300, 10, 13, 20);
-      this.time.delayedCall(320, () => this.scene.start('Game', { floor: 1 }));
+      this.time.delayedCall(320, () =>
+        this.scene.start('Game', saved ? { floor: saved.floor, carry: saved.carry } : { floor: 1 }),
+      );
     };
     this.input.once('pointerdown', go);
     const off = onAnyKey(() => {
