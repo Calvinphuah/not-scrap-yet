@@ -5,6 +5,7 @@
   "description": "A top-down roguelike shooter that runs in the browser.",
   "license": "MIT",
   "author": "Calvin Phuah",
+  "homepage": "https://not-scrap-yet.calvinphuah.com",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -2,6 +2,8 @@
 
 A top-down roguelike shooter that runs in the browser. You are a small repair robot that woke up in the scrap pit of a recycling factory. The way out is up: five levels, five bosses, one front gate.
 
+**Play it: [not-scrap-yet.calvinphuah.com](https://not-scrap-yet.calvinphuah.com)**
+
 ![Title screen](media/title.png)
 
 ## Play
@@ -87,7 +89,7 @@ public/           files copied to the site as they are
 
 ## Host it
 
-The build is a plain static site. On Cloudflare Pages, connect this repository and use:
+The build is a plain static site, hosted on Cloudflare and redeployed from this repository. To host your own copy on Cloudflare (Workers or Pages), connect the repository and use:
 
 - Build command: `npm run build`
 - Build output directory: `dist`
