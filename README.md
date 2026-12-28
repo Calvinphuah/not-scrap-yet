@@ -6,7 +6,12 @@ A top-down roguelike shooter that runs in the browser. You are a small repair ro
 
 ## Play
 
-Open `index.html` from any static web server, or host the folder on any static host (see "Host it" below). There is nothing to build or install.
+```bash
+npm install
+npm run dev
+```
+
+Then open the address it prints. `npm run build` makes the finished site in `dist/`.
 
 ## Features
 
@@ -40,38 +45,49 @@ Open `index.html` from any static web server, or host the folder on any static h
 
 ## How it is built
 
-- **Phaser 3** for rendering and scenes, loaded from a CDN.
-- **Plain ES modules**, no bundler and no build step.
+- **TypeScript** in strict mode, with shared types for the data tables, the level and everything that moves.
+- **Phaser 3** for rendering and scenes, bundled with **Vite**.
 - **No image or sound files**: every sprite is drawn in code onto one texture atlas at start-up, and every sound is made with the Web Audio API.
-- **Safety**: the engine script is pinned with an integrity hash, the only network requests are for the engine and one font (jsDelivr and Google Fonts), and `_headers` sets a content security policy for Cloudflare Pages. Saved settings stay in the browser's local storage.
-- Add `?debug` to the address to expose the game object for testing.
+- **No third-party requests**: the engine and the one font ship with the site.
+- **Safety**: `public/_headers` sets a content security policy for Cloudflare Pages that allows only the site's own files, with no inline scripts. Saved settings stay in the browser's local storage.
+- **Checks**: ESLint, Prettier, unit tests (Vitest) for the data tables and the level generator, and a GitHub Actions workflow that runs all of them plus the build.
 - Game logic takes about 0.4 ms per frame in a busy boss fight (measured in headless Chromium), so it has plenty of room at 60 frames a second.
+- Add `?debug` to the address to expose the game object for testing.
 
 ```
-index.html      page shell and keyboard capture
-src/main.js     Phaser setup
-src/scenes.js   boot and title screens
-src/game.js     the run: rooms, combat, loot, shop, bosses' arena logic
-src/enemies.js  enemy and boss behaviour
-src/player.js   movement, guns, items, gadgets
-src/bullets.js  bullet pool and collisions
-src/dungeon.js  level generator
-src/ui.js       HUD, map, inventory, settings, end screens
-src/art.js, src/sprites.js   pixel art drawn in code
-src/audio.js    sound effects and music
-src/data.js     guns, items, combos, enemies, story text
+index.html        page shell
+src/main.ts       entry: Phaser setup
+src/scenes.ts     boot and title screens
+src/game.ts       the run: rooms, combat, loot, shop, boss arena logic
+src/enemies.ts    enemy and boss behaviour
+src/player.ts     movement, guns, items, gadgets
+src/bullets.ts    bullet pool and collisions
+src/dungeon.ts    level generator
+src/ui.ts         HUD, map, inventory, settings, end screens
+src/art.ts, src/sprites.ts   pixel art drawn in code
+src/audio.ts      sound effects and music
+src/data.ts       guns, items, combos, enemies, story text
+src/types.ts      shared types
+src/keyboard.ts, src/keys.ts, src/input.ts   keyboard, rebinding, mouse, touch, gamepad
+tests/            unit tests
+public/           files copied to the site as they are
 ```
 
-## Run it locally
+## Scripts
 
-Any static server works. For example:
-
-```bash
-npx serve .
-```
-
-Then open the address it prints.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start a local server with live reload |
+| `npm run build` | Type-check, then build the site into `dist/` |
+| `npm run preview` | Serve the built site locally |
+| `npm test` | Run the unit tests |
+| `npm run lint` | Run ESLint |
+| `npm run format` | Format the code with Prettier |
+| `npm run check` | Type-check, lint, check formatting and run the tests |
 
 ## Host it
 
-The folder is a plain static site. On Cloudflare Pages: create a Pages project, choose "Upload assets", and upload this folder (`index.html`, `src/`, `cover.png`, `_headers`).
+The build is a plain static site. On Cloudflare Pages, connect this repository and use:
+
+- Build command: `npm run build`
+- Build output directory: `dist`

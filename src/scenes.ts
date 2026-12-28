@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 // Boot (draws the art, waits for the pixel font) and the title screen.
 import { VIEW_W, VIEW_H } from './data.js';
 import { buildArt } from './art.js';
@@ -6,19 +7,29 @@ import { ptext, initFont, logoTexture } from './ptext.js';
 import { onAnyKey, moveName, keyName } from './keys.js';
 
 export class BootScene extends Phaser.Scene {
-  constructor() { super('Boot'); }
+  constructor() {
+    super('Boot');
+  }
   create() {
     buildArt(this);
-    const fonts = (document.fonts && document.fonts.load) ? document.fonts.load('8px "Tiny5"') : Promise.resolve();
-    const wait = new Promise(res => setTimeout(res, 2500));
-    Promise.race([fonts, wait]).catch(() => {}).then(() => { initFont(); this.scene.start('Title'); });
+    const fonts = document.fonts && document.fonts.load ? document.fonts.load('8px "Tiny5"') : Promise.resolve();
+    const wait = new Promise((res) => setTimeout(res, 2500));
+    Promise.race([fonts, wait])
+      .catch(() => {})
+      .then(() => {
+        initFont();
+        this.scene.start('Title');
+      });
   }
 }
 
 export class TitleScene extends Phaser.Scene {
-  constructor() { super('Title'); }
+  constructor() {
+    super('Title');
+  }
   create() {
-    const W = VIEW_W, H = VIEW_H;
+    const W = VIEW_W,
+      H = VIEW_H;
     this.input.setDefaultCursor('default');
     this.cameras.main.setBackgroundColor('#0a0d14');
 
@@ -26,12 +37,21 @@ export class TitleScene extends Phaser.Scene {
     const T = 48;
     for (let x = 0; x < W / T + 1; x++) {
       const face = 8 + (x % 5 === 2 ? 2 : x % 7 === 4 ? 1 : 0);
-      this.add.image(x * T, 210, 'tiles', 't' + face).setOrigin(0).setScale(3);
+      this.add
+        .image(x * T, 210, 'tiles', 't' + face)
+        .setOrigin(0)
+        .setScale(3);
       for (let y = 0; y < 6; y++) {
         const idx = (x * 7 + y * 3) % 23 === 0 ? 3 : (x + y * 5) % 9 === 0 ? 2 : (x * 3 + y) % 13 === 0 ? 4 : 0;
-        this.add.image(x * T, 258 + y * T, 'tiles', 't' + idx).setOrigin(0).setScale(3);
+        this.add
+          .image(x * T, 258 + y * T, 'tiles', 't' + idx)
+          .setOrigin(0)
+          .setScale(3);
       }
-      this.add.image(x * T, 258, 'tiles', 't28').setOrigin(0).setScale(3);
+      this.add
+        .image(x * T, 258, 'tiles', 't28')
+        .setOrigin(0)
+        .setScale(3);
     }
     for (const lx of [150, 480, 810]) {
       this.add.image(lx, 234, 'atlas', 'lamp').setScale(3);
@@ -39,11 +59,12 @@ export class TitleScene extends Phaser.Scene {
       this.add.image(lx, 300, 'glow').setBlendMode('ADD').setTint(0xff9a40).setScale(8, 4).setAlpha(0.14);
       this.tweens.add({ targets: g, alpha: 0.32, duration: 900 + lx, yoyo: true, repeat: -1 });
     }
-    const dark = this.add.graphics(); dark.fillStyle(0x0a0d14, 1).fillRect(0, 0, W, 207);
+    const dark = this.add.graphics();
+    dark.fillStyle(0x0a0d14, 1).fillRect(0, 0, W, 207);
     dark.fillGradientStyle(0x0a0d14, 0x0a0d14, 0x0a0d14, 0x0a0d14, 0, 0, 0.9, 0.9).fillRect(0, 380, W, 160);
 
     // cast
-    const cast = (frame, x, y, s, flip) => {
+    const cast = (frame: string, x: number, y: number, s: number, flip?: boolean) => {
       this.add.image(x, y + 4, 'atlas', 'shadow').setScale(s * 0.9, s * 0.8);
       const im = this.add.image(x, y, 'atlas', frame).setOrigin(0.5, 1).setScale(s).setFlipX(!!flip);
       return im;
@@ -51,10 +72,16 @@ export class TitleScene extends Phaser.Scene {
     const bot = cast('bot_i0', 250, 372, 6);
     const gun = this.add.image(276, 334, 'atlas', 'gun_sparkplug').setScale(6).setOrigin(0.25, 0.5);
     this.tweens.add({ targets: [bot, gun], y: '-=5', duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    cast('scut0', 560, 372, 5, true); cast('spit0', 650, 368, 5, true); cast('boil0', 760, 372, 5, true);
+    cast('scut0', 560, 372, 5, true);
+    cast('spit0', 650, 368, 5, true);
+    cast('boil0', 760, 372, 5, true);
     const dr = cast('drone0', 850, 322, 5, true);
     this.tweens.add({ targets: dr, y: '-=10', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    for (const [bx, by] of [[430, 330], [470, 348], [512, 322]]) {
+    for (const [bx, by] of [
+      [430, 330],
+      [470, 348],
+      [512, 322],
+    ]) {
       this.add.image(bx, by, 'glow').setBlendMode('ADD').setTint(0xff2d6d).setScale(1.6).setAlpha(0.7);
       this.add.image(bx, by, 'atlas', 'e_bullet').setScale(4);
     }
@@ -67,23 +94,53 @@ export class TitleScene extends Phaser.Scene {
     logoTexture(this, 'logo', 'NOT SCRAP YET', 6);
     const logo = this.add.image(W / 2, 108, 'logo').setScale(2);
     this.tweens.add({ targets: logo, y: 104, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    ptext(this, W / 2, 190, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(0.5);
+    ptext(this, W / 2, 190, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(
+      0.5,
+    );
     ptext(this, W - 12, H - 12, 'v1.0', { color: '#5a6680' }).setOrigin(1, 1);
 
     const start = ptext(this, W / 2, 446, 'CLICK OR TAP TO START', { px: 4, color: '#ffd76a' }).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.35, duration: 650, yoyo: true, repeat: -1 });
-    let best = 0, won = false, unit = 0; try { best = +(localStorage.getItem('scrapvault.best') || 0); won = !!localStorage.getItem('scrapvault.won'); unit = +(localStorage.getItem('scrapvault.unit') || 0); } catch (e) { /* ignore */ }
-    ptext(this, W / 2, 494, moveName() + ' move  ·  Mouse aim  ·  Click shoot  ·  ' + keyName('roll') + ' roll  ·  ' + keyName('use') + ' use' + (best ? '      Best: level ' + best : '') + (unit ? '   ·   Units built: ' + unit : '') + (won ? '   ·   The Spark is free' : ''), { color: '#8d97ad' }).setOrigin(0.5);
+    let best = 0,
+      won = false,
+      unit = 0;
+    try {
+      best = +(localStorage.getItem('scrapvault.best') || 0);
+      won = !!localStorage.getItem('scrapvault.won');
+      unit = +(localStorage.getItem('scrapvault.unit') || 0);
+    } catch (e) {
+      /* ignore */
+    }
+    ptext(
+      this,
+      W / 2,
+      494,
+      moveName() +
+        ' move  ·  Mouse aim  ·  Click shoot  ·  ' +
+        keyName('roll') +
+        ' roll  ·  ' +
+        keyName('use') +
+        ' use' +
+        (best ? '      Best: level ' + best : '') +
+        (unit ? '   ·   Units built: ' + unit : '') +
+        (won ? '   ·   The Spark is free' : ''),
+      { color: '#8d97ad' },
+    ).setOrigin(0.5);
 
     let going = false;
     const go = () => {
-      if (going) return; going = true;
-      initAudio(); sfx('get');
+      if (going) return;
+      going = true;
+      initAudio();
+      sfx('get');
       this.cameras.main.fadeOut(300, 10, 13, 20);
       this.time.delayedCall(320, () => this.scene.start('Game', { floor: 1 }));
     };
     this.input.once('pointerdown', go);
-    const off = onAnyKey(() => { off(); go(); });
+    const off = onAnyKey(() => {
+      off();
+      go();
+    });
     this.events.once('shutdown', off);
   }
 }

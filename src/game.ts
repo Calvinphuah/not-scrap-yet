@@ -1,0 +1,3222 @@
+import Phaser from 'phaser';
+// The main scene: builds a level, runs rooms, combat, chests, the shop and the slot machine.
+import {
+  TILE,
+  ZOOM,
+  D,
+  GUNS,
+  ITEMS,
+  COMBOS,
+  ENEMIES,
+  RARITY,
+  RARITY_ORDER,
+  itemName,
+  itemRarity,
+  itemIcon,
+  rollChestRarity,
+  mulberry32,
+  STORY,
+  SHIFTS,
+  THEMES,
+  bossFor,
+  newBossOrder,
+} from './data.js';
+import { generateFloor } from './dungeon.js';
+import { T, SYMBOLS } from './art.js';
+import { FX } from './fx.js';
+import { Bullets } from './bullets.js';
+import { Input } from './input.js';
+import { Player } from './player.js';
+import { spawnEnemy, updateEnemy, ENEMY_TINT } from './enemies.js';
+import { sfx, setIntensity } from './audio.js';
+import { ptext } from './ptext.js';
+import type { PText } from './ptext.js';
+import { shakeMul, keyName } from './keys.js';
+import type { UIScene } from './ui.js';
+import type {
+  Enemy,
+  Bullet,
+  Room,
+  Pet,
+  Buddy,
+  Keeper,
+  Turret,
+  Belt,
+  BeltDef,
+  Body,
+  Zone,
+  Interact,
+  Pickup,
+  PropBox,
+  ThemeDef,
+  Level,
+  Rng,
+  ShiftDef,
+  Image,
+  RarityId,
+  GunSlot,
+  ItemDef,
+  PlayerCarry,
+  SlotResult,
+} from './types.js';
+
+/** What goes from one level to the next: the player's things, and the order of the bosses for this run. */
+type Carry = PlayerCarry & { bossOrder?: string[] };
+
+/** What a Game scene is started with. */
+interface GameData {
+  floor?: number;
+  carry?: Carry | null;
+  shift?: string | null;
+}
+
+/** A prize: either a gun or item, or a pile of scrap. */
+interface Loot {
+  id?: string;
+  scrap?: number;
+}
+
+interface Chest {
+  x: number;
+  y: number;
+  rarity: RarityId;
+  free: boolean;
+  kind: string;
+  glow: Image;
+  shadow: Image;
+  spr: Image;
+  tag: PText;
+  it: Interact;
+  sparkle?: Phaser.Time.TimerEvent;
+  starter?: boolean;
+}
+
+interface SlotMachine {
+  x: number;
+  y: number;
+  cost: number;
+  busy: boolean;
+  spr: Image;
+  f?: boolean;
+}
+
+/** A number for some of the rarities (the starter gun has no price). */
+type ByRarity = Partial<Record<RarityId, number>>;
+
+/** One thing for sale on a shop pedestal. */
+interface ShopItem {
+  kind: string;
+  frame: string;
+  name: string;
+  price: number;
+  id?: string;
+  color?: string;
+  tint?: number;
+}
+
+const PICK_GLOW: Record<string, number> = {
+  heart: 0xff5a6a,
+  half: 0xff5a6a,
+  key: 0xffc93c,
+  ammo: 0xc8d860,
+  emp: 0x7ef4ff,
+};
+
+const TAU = Math.PI * 2;
+const clamp = Phaser.Math.Clamp;
+
+export class GameScene extends Phaser.Scene {
+  offY?: number;
+  offX?: number;
+  slot?: SlotMachine;
+  god?: boolean;
+  suppressDrops?: boolean;
+  flow?: Int16Array;
+  roomIdx!: Int8Array;
+  camY!: number;
+  camX!: number;
+  roster!: string[];
+  player!: Player;
+  inp!: Input;
+  bullets!: Bullets;
+  laserG!: Phaser.GameObjects.Graphics;
+  fx!: FX;
+  crateLuck!: number;
+  clutter!: number;
+  chestBias!: number[];
+  shift!: ShiftDef | null;
+  unit!: number;
+  pets!: Record<string, Pet>;
+  buddy!: Buddy | null;
+  masterUsed!: boolean;
+  lidLeft!: number;
+  orbPhase!: number;
+  batteryUsed!: boolean;
+  bossHurt!: boolean;
+  shopTags!: { tag: PText; cost: () => number; shown: number }[];
+  keeper!: Keeper | null;
+  camKY!: number;
+  camKX!: number;
+  jamT!: number;
+  slowT!: number;
+  turrets!: Turret[];
+  belts!: Belt[];
+  zones!: Zone[];
+  chestSpots!: number;
+  boss!: Enemy | null;
+  bulletMul!: number;
+  flowRoom!: Room | null;
+  flowT!: number;
+  leaving!: boolean;
+  over!: boolean;
+  hitstop!: number;
+  curRoom!: Room | null;
+  activeRoom!: Room | null;
+  waves!: string[][];
+  pending!: number;
+  near!: Interact | null;
+  interacts!: Interact[];
+  pickups!: Pickup[];
+  enemies!: Enemy[];
+  props!: Map<number, PropBox>;
+  block!: Uint8Array;
+  pit!: Uint8Array;
+  grid!: Uint8Array;
+  H!: number;
+  W!: number;
+  theme!: ThemeDef;
+  level!: Level;
+  rng!: Rng;
+  forceShift!: string | null;
+  bossOrder!: string[];
+  carry!: Carry | null;
+  floor!: number;
+  constructor() {
+    super('Game');
+  }
+
+  init(data?: GameData) {
+    this.floor = (data && data.floor) || 1;
+    this.carry = (data && data.carry) || null;
+    this.bossOrder = (this.carry && this.carry.bossOrder) || newBossOrder();
+    this.forceShift = (data && data.shift) || null;
+  }
+
+  create() {
+    this.rng = mulberry32((Math.random() * 2 ** 31) | 0);
+    this.level = generateFloor(this.rng, this.floor);
+    this.theme = THEMES[(this.floor - 1) % THEMES.length];
+    this.W = this.level.W;
+    this.H = this.level.H;
+    this.grid = this.level.grid;
+    this.pit = this.level.pit;
+    this.block = new Uint8Array(this.W * this.H); // 1 = gate, 2 = crate or barrel
+    this.props = new Map();
+    this.enemies = [];
+    this.pickups = [];
+    this.interacts = [];
+    this.near = null;
+    this.pending = 0;
+    this.waves = [];
+    this.activeRoom = null;
+    this.curRoom = null;
+    this.hitstop = 0;
+    this.over = false;
+    this.leaving = false;
+    this.flowT = 0;
+    this.flowRoom = null;
+    this.bulletMul = 1 + 0.05 * (this.floor - 1);
+    this.boss = null;
+    this.chestSpots = 0;
+    this.zones = [];
+    this.belts = [];
+    this.turrets = [];
+    this.slowT = 0;
+    this.jamT = 0;
+    this.camKX = 0;
+    this.camKY = 0;
+    this.keeper = null;
+    this.shopTags = [];
+    this.bossHurt = false;
+    this.batteryUsed = false;
+    this.orbPhase = 0;
+    this.lidLeft = 0;
+    this.masterUsed = false;
+    this.buddy = null;
+    this.pets = {};
+    // every rebuild gets the next unit number
+    let unit = 1;
+    try {
+      unit = +(localStorage.getItem('scrapvault.unit') || 0);
+      if (this.floor === 1 && !this.carry) {
+        unit++;
+        localStorage.setItem('scrapvault.unit', String(unit));
+      }
+    } catch (e) {
+      /* storage may be off */
+    }
+    this.unit = Math.max(1, unit);
+    // a work order for this level, and its own chest odds, so runs differ
+    this.shift =
+      (this.floor === 1 && this.unit === 1) || Math.random() < 0.3
+        ? null
+        : SHIFTS[Math.floor(Math.random() * SHIFTS.length)];
+    if (this.forceShift) this.shift = SHIFTS.find((v) => v.id === this.forceShift) || null;
+    this.chestBias = [0, 0, 0, 0].map(() => 0.7 + Math.random() * 0.7);
+    this.clutter = 0.45 + Math.random() * 0.55; // how many crates this level keeps
+    this.crateLuck = 0.7 + Math.random() * 0.6; // how often they hold something
+
+    this.fx = new FX(this);
+    this.laserG = this.add.graphics().setDepth(D.BGLOW).setBlendMode('ADD');
+    this.bullets = new Bullets(this);
+    this.inp = new Input(this);
+    this.buildMap();
+
+    const start = this.level.rooms[0];
+    this.player = new Player(this, (start.mx + 0.5) * TILE, (start.my + 0.5) * TILE + 12, this.carry);
+    if (this.carry)
+      this.player.emps = Math.max(this.player.emps, 2 + (this.player.items.includes('capacitor') ? 1 : 0));
+    // this level's enemy roster: 3 of the 4 basic kinds and 4 of the 8 special kinds, different every level
+    const sh = (a: string[]) => {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+    this.roster = sh(['scuttler', 'drone', 'popper', 'spitter'])
+      .slice(0, 3)
+      .concat(
+        sh(
+          ['boiler', 'ram', 'lancer', 'sprinkler', 'blob', 'miner', 'guard', 'flick'].filter(
+            (t) => !this.theme.must.includes(t),
+          ),
+        ).slice(0, 4 - this.theme.must.length),
+      )
+      .concat(this.theme.must);
+    this.roster = [...new Set(this.roster)]; // the level's regulars are always on it
+    this.drawPits();
+    this.populate();
+    if (this.player.items.includes('floorplan')) this.revealAll();
+
+    const cam = this.cameras.main;
+    cam.setZoom(ZOOM);
+    cam.setBackgroundColor('#0a0d14');
+    this.camX = this.player.x;
+    this.camY = this.player.y - 8;
+    cam.centerOn(this.camX, this.camY);
+    cam.fadeIn(350, 10, 13, 20);
+
+    this.scene.stop('UI');
+    this.scene.launch('UI', { game: this });
+    setIntensity(0);
+    this.time.delayedCall(500, () => {
+      const pick = (list: string[]) => list[Math.min(this.floor, list.length) - 1];
+      // one banner per level, not three
+      if (this.floor === 1)
+        this.banner(
+          'UNIT ' + String(this.unit).padStart(2, '0') + ' ONLINE',
+          this.unit === 1 ? STORY.first : STORY.wake[this.unit % STORY.wake.length],
+          '#7ef4ff',
+        );
+      else
+        this.banner(
+          'LEVEL ' + this.floor + '  ·  ' + pick(STORY.floors),
+          this.theme.note || 'The Spark: ' + pick(STORY.radio),
+          '#f5b680',
+        );
+      if (this.shift) this.toast(this.shift.name + ':  ' + this.shift.desc, '#ffd866');
+    });
+  }
+  is(id: string) {
+    return !!this.shift && this.shift.id === id;
+  }
+  // ---- conveyor belts: they carry you, and enemies that walk
+  addBelt(b: BeltDef) {
+    const key = b.dx > 0 ? 'belt_r' : 'belt_l';
+    if (!this.textures.exists(key)) {
+      const t = this.textures.createCanvas(key, 16, 16)!,
+        c = t.context;
+      c.fillStyle = '#1b2130';
+      c.fillRect(0, 0, 16, 16);
+      c.fillStyle = '#0f131d';
+      c.fillRect(0, 0, 16, 1);
+      c.fillRect(0, 15, 16, 1);
+      c.fillStyle = '#3a4560';
+      for (let i = 0; i < 5; i++) {
+        const x = b.dx > 0 ? 4 + i : 11 - i;
+        c.fillRect(x, 3 + i, 2, 1);
+        c.fillRect(x, 12 - i, 2, 1);
+      }
+      t.refresh();
+    }
+    const x = b.x * TILE,
+      y = b.y * TILE,
+      w = b.w * TILE,
+      h = b.h * TILE;
+    const spr = this.add.tileSprite(x, y, w, h, key).setOrigin(0).setDepth(D.DECAL);
+    this.add
+      .rectangle(x, y, w, 1, 0xf5b680, 0.35)
+      .setOrigin(0)
+      .setDepth(D.DECAL + 1);
+    this.add
+      .rectangle(x, y + h - 1, w, 1, 0x0b0e16, 0.8)
+      .setOrigin(0)
+      .setDepth(D.DECAL + 1);
+    this.belts.push({ x0: x, y0: y, x1: x + w, y1: y + h, vx: b.dx * 40, spr });
+  }
+  beltPush(o: Body, dt: number) {
+    for (const b of this.belts)
+      if (o.x > b.x0 && o.x < b.x1 && o.y > b.y0 && o.y < b.y1 + 4) {
+        this.moveBox(o, b.vx * dt, 0);
+        return;
+      }
+  }
+  // ---- the big map: jump to any room you have already cleared
+  teleportTo(r: Room) {
+    const pl = this.player;
+    const s = this.freeSpotNear((r.mx + 0.5) * TILE, (r.my + 0.5) * TILE + 30);
+    this.fx.ring(pl.x, pl.y - 7, 2.4, 0x7ef4ff, 300);
+    this.fx.sparks(pl.x, pl.y - 7, 0x7ef4ff, 12);
+    pl.x = s.x;
+    pl.y = s.y;
+    pl.vx = pl.vy = 0;
+    pl.safeT = Math.max(pl.safeT, 0.4);
+    this.inp.holdFire = true;
+    pl.fireCd = Math.max(pl.fireCd, 0.2);
+    this.fx.ring(pl.x, pl.y - 7, 2.4, 0x7ef4ff, 300);
+    this.fx.sparks(pl.x, pl.y - 7, 0x7ef4ff, 12);
+    sfx('whoosh');
+  }
+  // Floor Plan: every room shows on the map, with what is inside
+  revealAll() {
+    for (const r of this.level.rooms) {
+      r.seen = true;
+      r.known = true;
+    }
+  }
+  // Mirror Plate: every enemy shot turns round and becomes yours
+  mirrorShots() {
+    const pl = this.player;
+    let n = 0;
+    for (const b of this.bullets.list.slice()) {
+      if (!b.active || b.friendly) continue;
+      const a = Math.atan2(-b.vy, -b.vx),
+        x = b.x,
+        y = b.y,
+        sp = Math.max(160, b.speed * 1.6);
+      this.bullets.kill(b);
+      const nb = this.bullets.fire({
+        x,
+        y,
+        angle: a,
+        speed: sp,
+        kind: 'e',
+        friendly: true,
+        dmg: 7 * pl.dmgMul,
+        life: 2.5,
+        tint: 0x7ef4ff,
+      });
+      nb!.spr.setTint(0x7ef4ff);
+      if (n++ < 40) this.fx.sparks(x, y, 0x7ef4ff, 1);
+    }
+    this.fx.ring(pl.x, pl.y - 7, 9, 0x7ef4ff, 500);
+  }
+  // Scrap Storm: a blast lands on every enemy
+  scrapStorm() {
+    const pl = this.player;
+    let i = 0;
+    for (const e of this.enemies) {
+      if (e.dead || !e.live) continue;
+      this.time.delayedCall(250 + i++ * 70, () => {
+        if (e.dead) return;
+        const x = e.x,
+          y = e.y - e.oy;
+        this.fx.glow(x, y, 0xffd76a, 2, 200);
+        this.explode(x, y, 28, (e.def.boss ? 150 : 90) * pl.dmgMul, true, null);
+      });
+    }
+    this.fx.shake(300, 0.008);
+  }
+  // Buddy Bot: a small drone that circles you and shoots the nearest enemy it can see
+  updateBuddy(dt: number) {
+    const pl = this.player;
+    let b = this.buddy;
+    if (!b)
+      b = this.buddy = {
+        t: 0,
+        cd: 0.6,
+        x: pl.x,
+        y: pl.y - 20,
+        spr: this.add.image(pl.x, pl.y - 20, 'atlas', 'it_buddy'),
+      };
+    b.t += dt;
+    b.cd -= dt;
+    // drifts around the room instead of sitting on your shoulder
+    b.wT = (b.wT || 0) - dt;
+    if (b.wx === undefined || b.wT <= 0) {
+      b.wT = 1.5 + Math.random() * 2.5;
+      const a = Math.random() * TAU,
+        r = 20 + Math.random() * 50;
+      b.wx = Math.cos(a) * r;
+      b.wy = Math.sin(a) * r * 0.7;
+    }
+    const tx = pl.x + b.wx + Math.cos(b.t * 1.6) * 8,
+      ty = pl.y - 22 + b.wy! + Math.sin(b.t * 3.2) * 3;
+    const k = 1 - Math.exp(-dt * (Math.hypot(tx - b.x, ty - b.y) > 130 ? 8 : 2.2));
+    b.x += (tx - b.x) * k;
+    b.y += (ty - b.y) * k;
+    b.spr
+      .setPosition(b.x, b.y)
+      .setDepth(pl.y + 30)
+      .setVisible(!pl.dead);
+    if (b.cd > 0 || pl.dead) return;
+    let best = 190 * 190,
+      tgt = null;
+    for (const e of this.enemies) {
+      if (e.dead || !e.live) continue;
+      const d = (e.x - b.x) ** 2 + (e.y - e.oy - b.y) ** 2;
+      if (d < best && this.los(b.x, b.y, e.x, e.y - e.oy)) {
+        best = d;
+        tgt = e;
+      }
+    }
+    if (!tgt) return;
+    b.cd = 0.28;
+    const a = Math.atan2(tgt.y - tgt.oy - b.y, tgt.x - b.x);
+    this.bullets.fire({
+      x: b.x + Math.cos(a) * 5,
+      y: b.y + Math.sin(a) * 5,
+      angle: a,
+      speed: 300,
+      kind: 'rivet',
+      friendly: true,
+      dmg: 8 * pl.dmgMul,
+      life: 0.9,
+    });
+    sfx('smg');
+  }
+  // ---- pets: small helpers that follow you. Each one does one clear job.
+  updatePets(dt: number) {
+    const pl = this.player;
+    for (const id of ['pup', 'liddrone', 'chomper', 'magpie']) {
+      if (!pl.items.includes(id)) continue;
+      let p = this.pets[id];
+      if (!p)
+        p = this.pets[id] = {
+          id,
+          x: pl.x - 10,
+          y: pl.y,
+          t: Math.random() * 6,
+          cd: 1,
+          tgt: null,
+          spr: this.add.image(pl.x, pl.y, 'atlas', 'it_' + id),
+          sh:
+            id === 'liddrone' || id === 'magpie'
+              ? null
+              : this.add.image(pl.x, pl.y, 'atlas', 'shadow').setDepth(D.SHADOW).setScale(0.8, 0.6),
+        };
+      p.t += dt;
+      p.cd -= dt;
+      let tx,
+        ty,
+        speed = 130,
+        lift = 0;
+      if (id === 'liddrone') {
+        // circles you and swats enemy shots out of the air
+        const a = p.t * 2.6;
+        tx = pl.x + Math.cos(a) * 32;
+        ty = pl.y - 7 + Math.sin(a) * 25;
+        speed = 400;
+        if (p.cd <= 0)
+          for (const b of this.bullets.list) {
+            if (!b.active || b.friendly) continue;
+            if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 < 100) {
+              this.bullets.kill(b);
+              this.fx.sparks(b.x, b.y, 0xb9c5d9, 4);
+              sfx('catch');
+              p.cd = 0.3;
+              break;
+            }
+          }
+      } else if (id === 'magpie') {
+        // flies about the room on its own, and comes back when you walk off
+        p.wT = (p.wT || 0) - dt;
+        if (p.wx === undefined || p.wT <= 0) {
+          p.wT = 1.5 + Math.random() * 2.5;
+          const a = Math.random() * TAU,
+            r = 25 + Math.random() * 60;
+          p.wx = Math.cos(a) * r;
+          p.wy = Math.sin(a) * r * 0.7;
+        }
+        const away = Math.hypot(pl.x - p.x, pl.y - 26 - p.y) > 120;
+        tx = pl.x + (away ? 0 : p.wx) + Math.cos(p.t * 1.3) * 5;
+        ty = pl.y - 26 + (away ? 0 : p.wy!) + Math.sin(p.t * 2.6) * 3;
+        speed = away ? 230 : 80;
+      } else {
+        // ground pets: find something to bite, else trot along behind you
+        if (p.tgt && (p.tgt.dead || !p.tgt.live)) p.tgt = null;
+        if (!p.tgt && (id === 'pup' || p.cd <= 0)) {
+          let best = 170 * 170;
+          for (const e of this.enemies) {
+            if (e.dead || !e.live || e.shrinkT > 0) continue;
+            if (id === 'chomper' && (e.def.boss || e.elite || e.r > 7)) continue;
+            const d = (e.x - pl.x) ** 2 + (e.y - pl.y) ** 2;
+            if (d < best && this.los(p.x, p.y - 4, e.x, e.y - e.oy)) {
+              best = d;
+              p.tgt = e;
+            }
+          }
+        }
+        if (p.tgt) {
+          const e = p.tgt;
+          tx = e.x;
+          ty = e.y + 2;
+          speed = id === 'pup' ? 170 : 210;
+          if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + 7 && p.cd <= 0) {
+            if (id === 'pup') {
+              p.cd = 0.45;
+              this.hitEnemy(e, 7 * pl.dmgMul, null, true);
+              this.fx.sparks(e.x, e.y - e.oy, 0xcf9658, 5);
+              sfx('thump');
+            } else {
+              p.cd = 7;
+              p.tgt = null;
+              this.fx.text(e.x, e.y - e.oy - 12, 'GULP!', '#5cc4aa', 10);
+              this.fx.ring(e.x, e.y - e.oy, 2, 0x5cc4aa, 260);
+              sfx('catch');
+              this.killEnemy(e);
+            }
+          }
+        } else if (Math.hypot(pl.x - p.x, pl.y - p.y) > 125) {
+          // you walked off: run back to your side
+          p.wx = undefined;
+          tx = pl.x + (id === 'pup' ? -14 : 14);
+          ty = pl.y + 4;
+          speed = 190;
+        } else {
+          // nothing to bite: wander and sniff around the room
+          p.wT = (p.wT || 0) - dt;
+          if (p.wx === undefined || p.wT <= 0) {
+            p.wT = 1.2 + Math.random() * 2.4;
+            p.wx = p.x;
+            p.wy = p.y;
+            for (let k = 0; k < 6; k++) {
+              const a = Math.random() * TAU,
+                r = 30 + Math.random() * 65,
+                x = pl.x + Math.cos(a) * r,
+                y = pl.y + Math.sin(a) * r * 0.8;
+              if (this.boxSolid(x, y - 4, 5, 5, true) || !this.los(p.x, p.y - 4, x, y - 4)) continue;
+              let hole = false;
+              for (let q = 0.1; q < 1 && !hole; q += 0.1) hole = this.pitAt(p.x + (x - p.x) * q, p.y + (y - p.y) * q);
+              if (!hole) {
+                p.wx = x;
+                p.wy = y;
+                break;
+              }
+            }
+          }
+          tx = p.wx;
+          ty = p.wy!;
+          speed = 70;
+          if (Math.hypot(tx - p.x, ty - p.y) < 3) {
+            tx = p.x;
+            ty = p.y;
+          }
+        }
+        lift = Math.abs(Math.sin(p.t * 12)) * (Math.hypot(tx - p.x, ty - p.y) > 2 ? 2 : 0);
+      }
+      const dx = tx - p.x,
+        dy = ty - p.y,
+        d = Math.hypot(dx, dy);
+      if (d > 220) {
+        p.x = pl.x;
+        p.y = pl.y;
+      } // left far behind (a teleport): catch up at once
+      else if (d > 0.5) {
+        const st = Math.min(d, speed * dt);
+        p.x += (dx / d) * st;
+        p.y += (dy / d) * st;
+        if (Math.abs(dx) > 1) p.spr.setFlipX(dx < 0);
+      }
+      p.spr
+        .setPosition(Math.round(p.x * 2) / 2, Math.round((p.y - (p.sh ? 5 : 0) - lift) * 2) / 2)
+        .setDepth(p.sh ? p.y : pl.y + 30)
+        .setVisible(!pl.dead);
+      if (p.sh) p.sh.setPosition(p.x, p.y).setVisible(!pl.dead);
+    }
+  }
+  // Scrap Pup digs something up after most fights
+  petDig() {
+    const p = this.pets.pup;
+    if (!p || !this.player.items.includes('pup') || Math.random() > 0.6) return;
+    this.time.delayedCall(700, () => {
+      const q = Math.random(),
+        pl = this.player;
+      this.fx.dustAt(p.x, p.y, 8);
+      this.fx.text(p.x, p.y - 14, 'DIG!', '#cf9658', 10);
+      sfx('crate');
+      if (q < 0.15) this.spawnPickup('key', p.x, p.y);
+      else if (q < 0.35 && pl.hp < pl.maxHp) this.spawnPickup('half', p.x, p.y);
+      else if (q < 0.5 && pl.guns.length > 1) this.spawnPickup('ammo', p.x, p.y);
+      else if (q < 0.58) this.spawnPickup('emp', p.x, p.y);
+      else for (let i = 0; i < 3; i++) this.spawnPickup('scrap', p.x, p.y, 1);
+    });
+  }
+  // Holes are drawn over the floor: black, with a lit back wall so they read as deep
+  drawPits() {
+    const g = this.add.graphics().setDepth(D.DECAL - 1),
+      W = this.W,
+      P = this.pit,
+      lava = this.theme.kind === 'lava',
+      tiles: number[] = [];
+    const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < this.H && P[y * W + x] === 1;
+    for (let y = 0; y < this.H; y++)
+      for (let x = 0; x < W; x++) {
+        if (!P[y * W + x]) continue;
+        const px = x * TILE,
+          py = y * TILE;
+        if (lava) {
+          // the Smeltery: the holes are full of molten metal
+          g.fillStyle(0xe8502a, 1).fillRect(px, py, TILE, TILE);
+          g.fillStyle(0xff9a3c, 1);
+          for (let k = 0; k < 3; k++) {
+            const h = (x * 73 + y * 151 + k * 37) % 97;
+            g.fillRect(px + 1 + (h % 11), py + 2 + ((h * 7) % 11), 3 + (h % 3), 1 + (h % 2));
+          }
+          g.fillStyle(0xffe08a, 1).fillRect(px + 3 + ((x * 31 + y * 17) % 9), py + 4 + ((x * 13 + y * 29) % 8), 2, 1);
+          if (!at(x, y - 1)) {
+            g.fillStyle(0x333b52, 1).fillRect(px, py, TILE, 2);
+            g.fillStyle(0x93302c, 1).fillRect(px, py + 2, TILE, 3);
+          }
+          if (!at(x - 1, y)) g.fillStyle(0x93302c, 1).fillRect(px, py, 1, TILE);
+          if (!at(x + 1, y)) g.fillStyle(0x93302c, 1).fillRect(px + TILE - 1, py, 1, TILE);
+          if (!at(x, y + 1)) g.fillStyle(0xffe08a, 0.6).fillRect(px, py + TILE - 1, TILE, 1);
+          tiles.push(x, y);
+          continue;
+        }
+        g.fillStyle(0x05070c, 1).fillRect(px, py, TILE, TILE);
+        if (!at(x, y - 1)) {
+          g.fillStyle(0x333b52, 1).fillRect(px, py, TILE, 2);
+          g.fillStyle(0x1f2536, 1).fillRect(px, py + 2, TILE, 4);
+          g.fillStyle(0x141926, 1).fillRect(px, py + 6, TILE, 3);
+        }
+        if (!at(x - 1, y)) g.fillStyle(0x141926, 1).fillRect(px, py, 2, TILE);
+        if (!at(x + 1, y)) g.fillStyle(0x141926, 1).fillRect(px + TILE - 2, py, 2, TILE);
+        if (!at(x, y + 1)) g.fillStyle(0x454f6b, 1).fillRect(px, py + TILE - 1, TILE, 1);
+      }
+    if (tiles.length)
+      this.time.addEvent({
+        delay: 180,
+        loop: true,
+        callback: () => {
+          const k = Math.floor((Math.random() * tiles.length) / 2) * 2,
+            x = tiles[k] * TILE + 8,
+            y = tiles[k + 1] * TILE + 8,
+            pl = this.player;
+          if (Math.abs(x - pl.x) < 260 && Math.abs(y - pl.y) < 160)
+            this.fx.embers(x + (Math.random() - 0.5) * 10, y, 0xff9a3c, 1);
+        },
+      });
+  }
+  // ---- gadgets
+  // a gadget pushed out of your hands lies on the floor, so you can take it back
+  dropGadget(id: string, x: number, y: number) {
+    const p = this.freeSpotNear(x + 18, y);
+    const icon = this.add.image(p.x, p.y - 6, 'atlas', itemIcon(id)).setDepth(p.y);
+    const glow = this.add
+      .image(p.x, p.y - 6, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0xffd76a)
+      .setScale(1.1)
+      .setAlpha(0.35)
+      .setDepth(D.POOL);
+    const it = this.addInteract({
+      x: p.x,
+      y: p.y - 4,
+      r: 18,
+      color: '#ffd76a',
+      label: () => 'Take ' + itemName(id),
+      use: () => {
+        icon.destroy();
+        glow.destroy();
+        this.removeInteract(it);
+        this.player.addItem(id);
+        sfx('get');
+      },
+    });
+  }
+  gadgetHint(old: string | null) {
+    if (old) return; // you already know how gadgets work
+    this.time.delayedCall(2600, () =>
+      this.toast('Press ' + keyName('gadget').toUpperCase() + ' to use your gadget', '#ffd76a'),
+    );
+  }
+  dropTurret(x: number, y: number) {
+    const base = this.add.image(x, y - 3, 'atlas', 'pedestal').setDepth(y - 1);
+    const gun = this.add.image(x, y - 12, 'atlas', 'gun_rivet').setDepth(y);
+    this.turrets.push({ x, y, t: 8, cd: 0.2, base, gun });
+    this.fx.puff(x, y - 6, 0x7ef4ff, 5);
+    sfx('door');
+  }
+  updateTurrets(dt: number) {
+    const pl = this.player;
+    for (let i = this.turrets.length - 1; i >= 0; i--) {
+      const t = this.turrets[i];
+      t.t -= dt;
+      t.cd -= dt;
+      let best = 230 * 230,
+        tgt = null;
+      for (const e of this.enemies) {
+        if (e.dead || !e.live) continue;
+        const d = (e.x - t.x) ** 2 + (e.y - t.y) ** 2;
+        if (d < best && this.los(t.x, t.y - 12, e.x, e.y - e.oy)) {
+          best = d;
+          tgt = e;
+        }
+      }
+      if (tgt) {
+        const a = Math.atan2(tgt.y - tgt.oy - (t.y - 12), tgt.x - t.x);
+        t.gun.setRotation(a).setFlipY(Math.cos(a) < 0);
+        if (t.cd <= 0) {
+          t.cd = 0.17;
+          sfx('smg');
+          this.bullets.fire({
+            x: t.x + Math.cos(a) * 8,
+            y: t.y - 12 + Math.sin(a) * 8,
+            angle: a + (Math.random() - 0.5) * 0.08,
+            speed: 320,
+            kind: 'rivet',
+            friendly: true,
+            dmg: 4 * pl.dmgMul,
+            life: 0.8,
+          });
+        }
+      }
+      if (t.t < 1.5) t.gun.setAlpha(Math.floor(t.t * 10) % 2 ? 0.4 : 1);
+      if (t.t <= 0) {
+        this.fx.puff(t.x, t.y - 8, 0x8492ab, 6);
+        t.base.destroy();
+        t.gun.destroy();
+        this.turrets.splice(i, 1);
+      }
+    }
+  }
+  chestRoll(kind: string) {
+    return rollChestRarity(this.rng, kind, this.player.lucky || this.is('lucky'), this.chestBias, this.floor);
+  }
+
+  get ui() {
+    const u = this.scene.get('UI') as UIScene;
+    return u && u.ready && u.g === this ? u : null;
+  }
+  toast(msg: string, color?: string) {
+    const u = this.ui;
+    if (u) u.toast(msg, color);
+  }
+  banner(title: string, sub: string, color: string, icon?: string | null, urgent?: boolean) {
+    const u = this.ui;
+    if (u) u.banner(title, sub, color, icon, urgent);
+  }
+
+  // ------------------------------------------------------------------ map
+  buildMap() {
+    const { W, H, grid } = this,
+      rooms = this.level.rooms,
+      rng = this.rng;
+    const get = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H ? grid[y * W + x] : 0);
+    this.roomIdx = new Int8Array(W * H).fill(-1);
+    for (const r of rooms)
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) this.roomIdx[y * W + x] = r.id;
+
+    const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: W, height: H });
+    const ts = map.addTilesetImage('tiles', 'tiles', TILE, TILE, 1, 2)!;
+    const ground = map.createBlankLayer('ground', ts)!.setDepth(D.FLOOR);
+    const over = map.createBlankLayer('over', ts)!.setDepth(D.FLOOR + 1);
+    const th = THEMES[(this.floor - 1) % THEMES.length];
+    const doorTiles = new Set<number>();
+    for (const r of rooms) for (const d of r.doors) for (const t of d.tiles) doorTiles.add(t.y * W + t.x);
+
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x,
+          v = grid[i];
+        if (v === 1) {
+          let idx;
+          const rid = this.roomIdx[i],
+            room = rid >= 0 ? rooms[rid] : null;
+          if (doorTiles.has(i)) idx = T.HAZ;
+          else if (
+            room &&
+            room.type === 'shop' &&
+            x > room.x + 1 &&
+            x < room.x + room.w - 2 &&
+            y > room.y + 1 &&
+            y < room.y + room.h - 2
+          )
+            idx = T.RUG;
+          else if (room && room.type === 'treasure' && Math.abs(x - room.mx) <= 2 && Math.abs(y - room.my) <= 1)
+            idx = T.RUG;
+          else if (room && room.type === 'boss' && (x + y) % 2 === 0) idx = T.BOSSF;
+          else if (!room) idx = rng() < 0.3 ? 7 : 0;
+          else {
+            const q = rng();
+            idx = q < 0.62 ? 0 : q < 0.86 ? 1 : q < 0.92 ? 2 : q < 0.935 ? 3 : q < 0.965 ? 4 : q < 0.98 ? 5 : 6;
+          }
+          const tl = ground.putTileAt(idx, x, y);
+          if (idx < 8) tl.tint = th.floor;
+          if (get(x, y - 1) === 2) over.putTileAt(T.AO, x, y);
+        } else if (v === 2) {
+          if (get(x, y + 1) === 1) {
+            const q = rng();
+            ground.putTileAt(T.FACE + (q < 0.62 ? 0 : q < 0.76 ? 1 : q < 0.88 ? 2 : 3), x, y).tint = th.wall;
+          } else {
+            const m =
+              (get(x, y - 1) !== 2 ? 1 : 0) |
+              (get(x + 1, y) !== 2 ? 2 : 0) |
+              (get(x, y + 1) !== 2 ? 4 : 0) |
+              (get(x - 1, y) !== 2 ? 8 : 0);
+            ground.putTileAt(T.TOP + m, x, y).tint = th.wall;
+          }
+        }
+      }
+
+    // lamps
+    for (const r of rooms)
+      for (const l of r.lamps) {
+        const lx = l.x * TILE + 8,
+          ly = l.y * TILE + 8;
+        this.add.image(lx, ly, 'atlas', 'lamp').setDepth(D.DECAL);
+        const g1 = this.add
+          .image(lx, ly + 2, 'glow')
+          .setBlendMode('ADD')
+          .setTint(th.lamp)
+          .setScale(1.5)
+          .setAlpha(0.5)
+          .setDepth(D.POOL);
+        this.add
+          .image(lx, ly + 22, 'glow')
+          .setBlendMode('ADD')
+          .setTint(th.lamp)
+          .setScale(2.6, 1.5)
+          .setAlpha(0.16)
+          .setDepth(D.POOL);
+        this.tweens.add({
+          targets: g1,
+          alpha: 0.38,
+          duration: 700 + rng() * 900,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut',
+        });
+      }
+
+    // gates (hidden until a room locks)
+    for (const r of rooms) {
+      r.gates = [];
+      for (const d of r.doors)
+        for (const t of d.tiles) {
+          const horiz = d.dir === 'n' || d.dir === 's';
+          const s = this.add
+            .image(t.x * TILE + 8, t.y * TILE + 8, 'atlas', horiz ? 'gate_h' : 'gate_v')
+            .setVisible(false)
+            .setDepth(t.y * TILE + 12);
+          r.gates.push({ spr: s, i: t.y * W + t.x });
+        }
+    }
+  }
+
+  populate() {
+    let chestRooms = 0;
+    // like the classics: one treasure room holds a gun, the other an item
+    const kinds = this.rng() < 0.5 ? ['gun', 'item'] : ['item', 'gun'];
+    for (const r of this.level.rooms) {
+      for (const p of r.props) if (r.type === 'start' || this.rng() < this.clutter) this.addProp(p.kind, p.x, p.y);
+      const cx = (r.mx + 0.5) * TILE,
+        cy = (r.my + 0.5) * TILE;
+      for (const b of r.belts || []) this.addBelt(b);
+      if (r.type === 'treasure') {
+        this.spawnChest(
+          cx,
+          cy + 6,
+          this.chestRoll(chestRooms === 0 ? 'premium' : 'treasure'),
+          false,
+          true,
+          kinds[chestRooms % 2],
+        );
+        chestRooms++;
+      }
+      if (r.type === 'start' && this.is('overtime'))
+        this.spawnChest(cx + 30, cy + 10, this.chestRoll('bonus'), true, true);
+      // some work orders fill the rooms with extra crates or barrels
+      if ((this.is('crates') || this.is('barrels')) && (r.type === 'combat' || r.type === 'bonus')) {
+        const kind = this.is('crates') ? 'crate' : 'barrel';
+        for (let k = 0; k < (kind === 'crate' ? 9 : 5); k++) {
+          const tx = r.x + 2 + Math.floor(this.rng() * Math.max(1, r.w - 4)),
+            ty = r.y + 2 + Math.floor(this.rng() * Math.max(1, r.h - 4));
+          if (tx !== r.mx && ty !== r.my && Math.abs(tx - r.mx) + Math.abs(ty - r.my) > 2) this.addProp(kind, tx, ty);
+        }
+      }
+      if (r.type === 'start' && this.floor === 1)
+        this.spawnChest(cx, cy - 26, 'common', true, true, 'gun').starter = true;
+      if (r.type === 'shop') this.setupShop(r);
+    }
+  }
+
+  addProp(kind: string, tx: number, ty: number) {
+    const i = ty * this.W + tx;
+    if (this.grid[i] !== 1 || this.block[i]) return;
+    const P = this.pit,
+      W = this.W;
+    if (P[i] || P[i - 1] || P[i + 1] || P[i - W] || P[i + W]) return; // never in a hole, and never on the lip of one
+    const spr = this.add
+      .image(tx * TILE + 8, ty * TILE + 16, 'atlas', kind)
+      .setOrigin(0.5, 0.95)
+      .setDepth(ty * TILE + 15);
+    const sh = this.add
+      .image(tx * TILE + 8, ty * TILE + 15, 'atlas', 'shadow')
+      .setDepth(D.SHADOW)
+      .setScale(1.5, 1.1)
+      .setAlpha(0.9); // a shadow pins it to the floor
+    this.block[i] = 2;
+    this.props.set(i, { kind, hp: kind === 'crate' ? 9 : 6, spr, sh, tx, ty, i });
+  }
+
+  // ------------------------------------------------------------------ collision
+  solidTile(tx: number, ty: number) {
+    if (tx < 0 || ty < 0 || tx >= this.W || ty >= this.H) return true;
+    const i = ty * this.W + tx;
+    return this.grid[i] !== 1 || this.block[i] !== 0;
+  }
+  // 0 = free, 1 = wall or gate, otherwise the crate/barrel object.
+  solidAt(x: number, y: number) {
+    const tx = Math.floor(x / TILE),
+      ty = Math.floor(y / TILE);
+    if (tx < 0 || ty < 0 || tx >= this.W || ty >= this.H) return 1;
+    const i = ty * this.W + tx;
+    if (this.grid[i] !== 1) return 1;
+    const b = this.block[i];
+    if (b === 1) return 1;
+    if (b === 2) return this.props.get(i) || 1;
+    return 0;
+  }
+  // `pits`: also count holes in the floor as blocked (for things that walk and must not fall in)
+  boxSolid(cx: number, cy: number, hw: number, hh: number, pits?: boolean) {
+    const x0 = Math.floor((cx - hw) / TILE),
+      x1 = Math.floor((cx + hw) / TILE);
+    const y0 = Math.floor((cy - hh) / TILE),
+      y1 = Math.floor((cy + hh) / TILE);
+    for (let ty = y0; ty <= y1; ty++)
+      for (let tx = x0; tx <= x1; tx++) if (this.solidTile(tx, ty) || (pits && this.pit[ty * this.W + tx])) return true;
+    return false;
+  }
+  pitAt(x: number, y: number) {
+    const tx = Math.floor(x / TILE),
+      ty = Math.floor(y / TILE);
+    return tx >= 0 && ty >= 0 && tx < this.W && ty < this.H && this.pit[ty * this.W + tx] === 1;
+  }
+  // The player stepped into a hole: lose half a heart and climb out where you last stood.
+  fallInPit() {
+    const pl = this.player;
+    if (pl.dead || this.over) return;
+    if (pl.fallT > 0) return;
+    // first the drop: you slide to the middle of the hole, shrink and spin. The cost comes when you land.
+    pl.fallT = 0.55;
+    pl.fallX = (Math.floor(pl.x / TILE) + 0.5) * TILE;
+    pl.fallY = (Math.floor((pl.y - 3) / TILE) + 0.5) * TILE + 5;
+    pl.vx = pl.vy = 0;
+    pl.rolling = false;
+    pl.safeT = Math.max(pl.safeT, 0.7);
+    sfx('roll');
+  }
+
+  fallLand() {
+    const pl = this.player;
+    if (pl.dead || this.over) return;
+    const lava = this.theme.kind === 'lava';
+    this.fx.puff(pl.fallX, pl.fallY - 4, lava ? 0xff9a3c : 0x333b52, 8);
+    this.fx.puff(pl.safeX, pl.safeY - 4, 0xdfe6f5, 5);
+    this.fx.text(pl.safeX, pl.safeY - 22, lava ? 'BURNED!' : 'FELL!', lava ? '#ff9a3c' : '#ff7a8a', 10);
+    sfx(lava ? 'steam' : 'crate');
+    pl.x = pl.safeX;
+    pl.y = pl.safeY;
+    pl.vx = pl.vy = 0;
+    pl.rolling = false;
+    pl.rollCdT = 0.45;
+    pl.lockT = 0.45;
+    if (pl.invT > 0) return; // still blinking from the last hit: no second charge
+    pl.safeT = 0;
+    const lid = this.lidLeft;
+    this.lidLeft = 0; // a pot lid does not help with gravity
+    this.hurtPlayer(1, pl.x, pl.y);
+    this.lidLeft = lid;
+    if (!pl.dead) pl.invT = Math.max(pl.invT, 1.2);
+  }
+  // Nearest place to (x, y) where this entity's box is clear of walls, or null.
+  fitNear(o: Body, x: number, y: number) {
+    for (let rad = 0; rad <= 16; rad += 2)
+      for (let oy = -rad; oy <= rad; oy += 2)
+        for (let ox = -rad; ox <= rad; ox += 2) {
+          if (Math.max(Math.abs(ox), Math.abs(oy)) !== rad) continue;
+          if (!this.boxSolid(x + ox, y + oy - o.hh, o.hw, o.hh, true)) return { x: x + ox, y: y + oy };
+        }
+    return null;
+  }
+  // Moves an entity whose box sits on its feet (x, y). Returns 1 if x was blocked, 2 if y, 3 if both.
+  moveBox(e: Body, dx: number, dy: number) {
+    let hit = 0;
+    const hw = e.hw,
+      hh = e.hh,
+      pb = !!e.pitBlock;
+    if (dx) {
+      e.x += dx;
+      if (this.boxSolid(e.x, e.y - hh, hw, hh, pb)) {
+        e.x =
+          dx > 0
+            ? Math.floor((e.x + hw) / TILE) * TILE - hw - 0.01
+            : (Math.floor((e.x - hw) / TILE) + 1) * TILE + hw + 0.01;
+        hit |= 1;
+        if (this.boxSolid(e.x, e.y - hh, hw, hh, pb)) e.x -= dx; // stuck: undo
+      }
+    }
+    if (dy) {
+      e.y += dy;
+      if (this.boxSolid(e.x, e.y - hh, hw, hh, pb)) {
+        e.y =
+          dy > 0
+            ? Math.floor(e.y / TILE) * TILE - 0.01
+            : (Math.floor((e.y - 2 * hh) / TILE) + 1) * TILE + 0.01 + 2 * hh;
+        hit |= 2;
+        if (this.boxSolid(e.x, e.y - hh, hw, hh, pb)) e.y -= dy;
+      }
+    }
+    return hit;
+  }
+  los(x1: number, y1: number, x2: number, y2: number) {
+    const d = Math.hypot(x2 - x1, y2 - y1),
+      n = Math.ceil(d / 6);
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      if (this.solidAt(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)) return false;
+    }
+    return true;
+  }
+
+  // ------------------------------------------------------------------ pathing
+  computeFlow(room: Room) {
+    const w = room.w,
+      h = room.h;
+    if (!this.flow || this.flow.length !== w * h) this.flow = new Int16Array(w * h);
+    const flow = this.flow;
+    flow.fill(9999);
+    const px = clamp(Math.floor(this.player.x / TILE) - room.x, 0, w - 1),
+      py = clamp(Math.floor((this.player.y - 4) / TILE) - room.y, 0, h - 1);
+    const q = [px + py * w];
+    flow[px + py * w] = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const c = q[qi],
+        cx = c % w,
+        cy = (c - cx) / w,
+        d = flow[c] + 1;
+      for (const [ox, oy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = cx + ox,
+          ny = cy + oy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = nx + ny * w;
+        if (flow[ni] <= d || this.solidTile(room.x + nx, room.y + ny) || this.pit[(room.y + ny) * this.W + room.x + nx])
+          continue;
+        flow[ni] = d;
+        q.push(ni);
+      }
+    }
+    this.flowRoom = room;
+  }
+  chaseDir(e: Enemy) {
+    const pl = this.player,
+      dx = pl.x - e.x,
+      dy = pl.y - e.y,
+      d = Math.hypot(dx, dy) || 1;
+    const r = this.flowRoom;
+    if (!r || this.los(e.x, e.y - 4, pl.x, pl.y - 4)) return [dx / d, dy / d];
+    const tx = Math.floor(e.x / TILE) - r.x,
+      ty = Math.floor((e.y - 4) / TILE) - r.y;
+    if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) return [dx / d, dy / d];
+    const f = this.flow!,
+      at = (x: number, y: number) => (x < 0 || y < 0 || x >= r.w || y >= r.h ? 9999 : f[x + y * r.w]);
+    let best = at(tx, ty),
+      bx = 0,
+      by = 0;
+    for (const [ox, oy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ]) {
+      const v = at(tx + ox, ty + oy);
+      if (v >= best) continue;
+      if (ox && oy && (at(tx + ox, ty) >= 9999 || at(tx, ty + oy) >= 9999)) continue;
+      best = v;
+      bx = ox;
+      by = oy;
+    }
+    if (!bx && !by) return [dx / d, dy / d];
+    const gx = (r.x + tx + bx + 0.5) * TILE - e.x,
+      gy = (r.y + ty + by + 0.5) * TILE + 4 - e.y,
+      gl = Math.hypot(gx, gy) || 1;
+    return [gx / gl, gy / gl];
+  }
+  randomSpot(room: Room, minDist = 72) {
+    const pl = this.player;
+    for (let i = 0; i < 60; i++) {
+      const tx = room.x + 1 + Math.floor(Math.random() * (room.w - 2)),
+        ty = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+      if (this.solidTile(tx, ty) || this.pit[ty * this.W + tx]) continue;
+      const x = (tx + 0.5) * TILE,
+        y = (ty + 0.5) * TILE + 4;
+      if (Math.hypot(x - pl.x, y - pl.y) < minDist && i < 50) continue;
+      return { x, y };
+    }
+    return { x: (room.mx + 0.5) * TILE, y: (room.my + 0.5) * TILE };
+  }
+  freeSpotNear(x: number, y: number) {
+    const tx = Math.floor(x / TILE),
+      ty = Math.floor(y / TILE);
+    for (let rad = 0; rad < 4; rad++)
+      for (let oy = -rad; oy <= rad; oy++)
+        for (let ox = -rad; ox <= rad; ox++) {
+          if (!this.solidTile(tx + ox, ty + oy) && !this.pit[(ty + oy) * this.W + tx + ox])
+            return { x: (tx + ox + 0.5) * TILE, y: (ty + oy + 0.5) * TILE + 4 };
+        }
+    return { x, y };
+  }
+
+  // ------------------------------------------------------------------ combat
+  hitEnemy(e: Enemy, dmg: number, b: Bullet | null, silent?: boolean) {
+    if (e.dead) return;
+    let d = dmg;
+    if (e.guardT > 0) {
+      // shielded by a Guard: most of the hit bounces off
+      d *= 0.2;
+      if (this.time.now > e.guardMsg) {
+        e.guardMsg = this.time.now + 900;
+        this.fx.text(e.x, e.y - e.oy - 10, 'SHIELDED', '#7ef4ff');
+        sfx('catch');
+      }
+    }
+    if (e.danceT > 0) d *= 1.25;
+    if (e.shrinkT > 0) d *= 1.6;
+    if (e.paintUntil! > this.time.now) d *= 1.2;
+    if (e.exposeT! > 0) d *= 1.6;
+    if (b) {
+      if (b.paint) {
+        if (!(e.paintUntil! > this.time.now)) this.fx.chips(e.x, e.y - e.oy, 0xff4d8d, 5);
+        e.paintUntil = this.time.now + 4000;
+      }
+      if (b.lucky) this.fx.text(e.x, e.y - e.oy - 10, 'LUCKY!', '#ffd866', 10, 12, 500);
+      if (b.split) {
+        // Splitter Rounds: two small shots fly on, to either side
+        const a = Math.atan2(b.vy, b.vx);
+        for (const s of [-0.6, 0.6])
+          this.bullets.fire({
+            x: e.x + Math.cos(a + s) * (e.r + 7),
+            y: e.y - e.oy + Math.sin(a + s) * (e.r + 7),
+            angle: a + s,
+            speed: Math.max(220, b.speed),
+            kind: b.kind,
+            friendly: true,
+            dmg: b.dmg * 0.45,
+            life: 0.45,
+            scale: 0.7,
+            tint: 0x7ef4ff,
+            burn: b.burn,
+            chill: b.chill,
+          });
+      }
+      if (e.frozenT > 0 && b.kind === 'needle') d *= 1.5;
+      if (b.burn) e.burnT = Math.max(e.burnT, b.burn);
+      if (b.chill) this.chillEnemy(e, b.chill);
+      if (b.freeze) this.freezeEnemy(e);
+      if (b.dance) this.danceEnemy(e, b.dance);
+      if (b.shrink) this.shrinkEnemy(e, b.shrink);
+      if (b.far) {
+        // sniper: up to double damage for a long flight
+        const m = b.far === 2 ? 2 : 1 + Math.min(1, Math.hypot(e.x - b.sx, e.y - b.sy) / 190);
+        d *= m;
+        if (m >= 1.8) this.fx.text(e.x, e.y - e.oy - 10, 'LONG SHOT', '#ffd866', 9, 10, 500);
+      }
+      if (b.bubble) this.bubbleEnemy(e, b.bubble);
+      const kb =
+        (b.knock || (b.kind === 'pellet' ? 60 : b.k.soft || b.kind === 'frost' ? 8 : b.kind === 'bubble' ? 0 : 34)) /
+        (e.def.boss ? 8 : 1);
+      if (b.orbit) {
+        const ox = e.x - this.player.x,
+          oy = e.y - this.player.y,
+          od = Math.hypot(ox, oy) || 1;
+        e.kx += (ox / od) * 70;
+        e.ky += (oy / od) * 70;
+      } else {
+        e.kx += (b.vx / b.speed) * kb;
+        e.ky += (b.vy / b.speed) * kb;
+      }
+      if (b.chain > 0) this.chainFrom(e, b.chain, d * 0.7, [e]);
+      if (b.crit) {
+        this.fx.boom(e.x, e.y - e.oy, 26, 0xffc93c);
+        this.fx.text(e.x, e.y - e.oy - 12, 'JACKPOT ' + Math.round(d), '#ffd866', 12, 20, 900);
+      } else if (b.dice) this.fx.text(e.x, e.y - e.oy - 10, 'x2', '#ffd866', 9, 10, 450);
+    }
+    e.hp -= d;
+    e.flash = 0.07;
+    if (!silent) sfx('hit');
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+
+  // ---- silly status effects
+  cancelAttack(e: Enemy) {
+    if (e.st === 'dash' || e.st === 'aim' || e.st === 'burst' || e.st === 'fuse') {
+      e.st = 'move';
+      e.timer = 1;
+    }
+  }
+  // Swapper: the player and the enemy trade places
+  danceEnemy(e: Enemy, dur: number) {
+    if (e.danceT <= 0) {
+      sfx('disco');
+      this.fx.notes(e.x, e.y - e.oy - 6, 2);
+    }
+    e.danceT = Math.max(e.danceT, e.def.boss ? dur * 0.6 : dur);
+    if (!e.def.boss) this.cancelAttack(e);
+  }
+  shrinkEnemy(e: Enemy, dur: number) {
+    if (e.def.boss) {
+      if (!e.tooBig || this.time.now - e.tooBig > 1500) {
+        e.tooBig = this.time.now;
+        this.fx.text(e.x, e.y - e.oy - 26, 'TOO BIG', '#8cf08a', 10);
+      }
+      return;
+    }
+    if (e.shrinkT <= 0) {
+      sfx('shrink');
+      this.fx.ring(e.x, e.y - e.oy, 1.2, 0x8cf08a, 240, 1.4);
+    }
+    e.shrinkT = dur;
+  }
+  bubbleEnemy(e: Enemy, dur: number) {
+    if (e.def.boss) return;
+    if (e.bubbleT <= 0) {
+      sfx('bubble');
+      this.cancelAttack(e);
+      e.bub = this.add
+        .image(e.x, e.y - e.oy, 'atlas', 'b_bubble')
+        .setScale(e.r / 3.4)
+        .setAlpha(0.85)
+        .setDepth(e.y + 1);
+    }
+    e.bubbleT = dur;
+  }
+  popBubble(e: Enemy) {
+    const pl = this.player,
+      x = e.x,
+      y = e.y - e.oy;
+    if (e.bub) {
+      e.bub.destroy();
+      e.bub = null;
+    }
+    e.bubbleT = 0;
+    this.fx.ring(x, y, 1.3, 0x9fe8ff, 220);
+    this.fx.sparks(x, y, 0xc9f0ff, 8);
+    sfx('pop');
+    if (pl.combos.has('bathtime')) {
+      let tgt = null,
+        best = 220 * 220;
+      for (const o of this.enemies) {
+        if (o === e || o.dead || !o.live) continue;
+        const d = (o.x - x) ** 2 + (o.y - y) ** 2;
+        if (d < best) {
+          best = d;
+          tgt = o;
+        }
+      }
+      const a = tgt ? Math.atan2(tgt.y - tgt.oy - y, tgt.x - x) : Math.random() * TAU;
+      this.bullets.fire({
+        x,
+        y,
+        angle: a,
+        speed: 240,
+        kind: 'duck',
+        friendly: true,
+        dmg: 10 * pl.dmgMul,
+        life: 2.4,
+        bounce: 3,
+      });
+      sfx('quack');
+    }
+    this.hitEnemy(e, 12 * pl.dmgMul, null, true);
+  }
+  squish(e: Enemy) {
+    this.fx.text(e.x, e.y - 14, 'SQUISH!', '#8cf08a', 11, 16, 800);
+    sfx('squish');
+    this.fx.decal('scorch', e.x, e.y - 1, 0x2a4a34, 0.7, 1.2);
+    this.killEnemy(e);
+  }
+  popKernel(b: Bullet) {
+    const pl = this.player,
+      n = b.pop,
+      dance = pl.combos.has('movie') ? 1.2 : 0;
+    this.fx.sparks(b.x, b.y, 0xfff4d0, 8);
+    this.fx.puff(b.x, b.y, 0xfff4d0, 2);
+    sfx('pop');
+    const a0 = Math.random() * TAU;
+    for (let i = 0; i < n; i++) {
+      this.bullets.fire({
+        x: b.x,
+        y: b.y,
+        angle: a0 + (i * TAU) / n + (Math.random() - 0.5) * 0.5,
+        speed: 150 + Math.random() * 110,
+        kind: 'popcorn',
+        friendly: true,
+        dmg: 5 * pl.dmgMul,
+        life: 0.42 + Math.random() * 0.15,
+        bounce: 1,
+        dance,
+      });
+    }
+  }
+  coinLanded(b: Bullet) {
+    if (Math.random() < (this.player.combos.has('refund') ? 1 : 0.35)) this.spawnPickup('scrap', b.x, b.y + 4, 1);
+  }
+  // Rolling through an enemy bullet. Sixteen of them earn an EMP.
+  graze(b: Bullet) {
+    const pl = this.player;
+    pl.graze++;
+    pl.stats.grazes = (pl.stats.grazes || 0) + 1;
+    this.fx.sparks(b.x, b.y, 0x7ef4ff, 3);
+    sfx('graze');
+    if (pl.items.includes('socks')) {
+      let tgt = null,
+        best = 160 * 160;
+      for (const o of this.enemies) {
+        if (o.dead || !o.live) continue;
+        const d = (o.x - pl.x) ** 2 + (o.y - pl.y) ** 2;
+        if (d < best) {
+          best = d;
+          tgt = o;
+        }
+      }
+      if (tgt) {
+        this.fx.lightning(pl.x, pl.y - 7, tgt.x, tgt.y - tgt.oy);
+        sfx('zap');
+        const seen = [tgt];
+        this.hitEnemy(tgt, 12 * pl.dmgMul, null, true);
+        if (pl.combos.has('shock')) this.chainFrom(tgt, 3, 9 * pl.dmgMul, seen);
+      }
+    }
+    if (pl.graze >= 22) {
+      pl.graze = 0;
+      pl.emps++;
+      sfx('key');
+      this.fx.text(pl.x, pl.y - 22, '+1 EMP', '#7ef4ff', 11);
+      this.fx.ring(pl.x, pl.y - 7, 2, 0x7ef4ff, 300);
+    }
+  }
+  kickCam(a: number, k: number) {
+    k *= Math.min(1, shakeMul() * 1.6);
+    this.camKX -= Math.cos(a) * k * 1.3;
+    this.camKY -= Math.sin(a) * k * 1.3;
+    const l = Math.hypot(this.camKX, this.camKY);
+    if (l > 9) {
+      this.camKX *= 9 / l;
+      this.camKY *= 9 / l;
+    }
+  }
+
+  // ---- Sinkhole: pulls in enemies and their bullets, then bursts
+  spawnWell(x: number, y: number, dur: number) {
+    const z = { x, y, t: 0, dur, zap: 0 } as Zone;
+    z.glow = this.add
+      .image(x, y, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0x9a5cff)
+      .setScale(0.5)
+      .setAlpha(0.7)
+      .setDepth(D.POOL);
+    z.spr = this.add
+      .image(x, y, 'atlas', 'b_hole')
+      .setScale(0.4)
+      .setDepth(D.DECAL + 2);
+    this.zones.push(z);
+    sfx('hole');
+    this.fx.ring(x, y, 3.2, 0xa060ff, 300);
+  }
+  updateZones(dt: number) {
+    const pl = this.player;
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      z.t += dt;
+      const grow = Math.min(1, z.t / 0.25),
+        k = grow * (1 + Math.sin(z.t * 14) * 0.06);
+      z.spr.setScale(2.7 * k).setRotation(-z.t * 7);
+      z.glow.setScale(3.2 * k);
+      for (const e of this.enemies) {
+        if (e.dead || !e.live) continue;
+        const dx = z.x - e.x,
+          dy = z.y - (e.y - e.oy),
+          d = Math.hypot(dx, dy) || 1;
+        if (d > 100) continue;
+        if (!e.def.boss && e.def.speed) {
+          const pull = 1100 * (1 - d / 130);
+          e.kx += (dx / d) * pull * dt;
+          e.ky += (dy / d) * pull * dt;
+        }
+        if (d < 30 + e.r) this.hitEnemy(e, 18 * dt * pl.dmgMul, null, true);
+      }
+      for (const b of this.bullets.list) {
+        if (!b.active || b.friendly) continue;
+        const dx = z.x - b.x,
+          dy = z.y - b.y,
+          d = Math.hypot(dx, dy) || 1;
+        if (d > 90) continue;
+        if (d < 12) {
+          this.fx.sparks(b.x, b.y, 0xa060ff, 2);
+          this.bullets.kill(b);
+          continue;
+        }
+        b.x += (dx / d) * 170 * dt;
+        b.y += (dy / d) * 170 * dt;
+        b.vx *= 0.94;
+        b.vy *= 0.94;
+      }
+      if (pl.combos.has('drain')) {
+        z.zap -= dt;
+        if (z.zap <= 0) {
+          z.zap = 0.45;
+          for (const e of this.enemies) {
+            if (e.dead || !e.live || Math.hypot(e.x - z.x, e.y - e.oy - z.y) > 100) continue;
+            this.fx.lightning(z.x, z.y, e.x, e.y - e.oy, 0xc9a4f5);
+            this.hitEnemy(e, 7 * pl.dmgMul, null, true);
+          }
+          sfx('zap');
+        }
+      }
+      if (z.t >= z.dur) {
+        z.spr.destroy();
+        z.glow.destroy();
+        this.zones[i] = this.zones[this.zones.length - 1];
+        this.zones.pop();
+        this.explode(z.x, z.y, 46, 26 * pl.dmgMul, true, null);
+        this.fx.ring(z.x, z.y, 4, 0xa060ff, 360);
+      }
+    }
+  }
+  // A marked spot on the floor that blows up a moment later (enemy attack).
+  // A timed blast on the floor. `owner` is the enemy that dropped it: if it dies first, the mine fizzles.
+  mortar(x: number, y: number, delay: number, owner?: Enemy) {
+    const ring = this.add
+      .image(x, y, 'atlas', 'ringfx')
+      .setTint(0xffa040)
+      .setBlendMode('ADD')
+      .setScale(1.9)
+      .setAlpha(0.9)
+      .setDepth(D.DECAL + 3);
+    const dot = this.add
+      .image(x, y, 'glow')
+      .setTint(0xff8a20)
+      .setBlendMode('ADD')
+      .setScale(1.3)
+      .setAlpha(0.2)
+      .setDepth(D.DECAL + 2);
+    this.tweens.add({ targets: ring, scale: 0.3, duration: delay * 1000, onComplete: () => ring.destroy() });
+    this.tweens.add({ targets: dot, alpha: 0.75, duration: delay * 1000, onComplete: () => dot.destroy() });
+    this.time.delayedCall(delay * 1000, () => {
+      // (before, mines dropped outside a boss fight never went off: they just left a red dot on the player)
+      const src = owner || this.boss;
+      if (this.over || !src || src.dead) return;
+      this.explode(x, y, 26, 0, false, null);
+      if (owner) return;
+      const a0 = Math.random() * TAU;
+      for (let i = 0; i < 6; i++)
+        this.bullets.fire({
+          x,
+          y,
+          angle: a0 + (i * TAU) / 6,
+          speed: 72 * this.bulletMul,
+          kind: 'e',
+          friendly: false,
+          life: 6,
+        });
+    });
+  }
+
+  chainFrom(src: Enemy, jumps: number, dmg: number, seen: Enemy[]) {
+    let best = 84 * 84,
+      tgt = null;
+    for (const e of this.enemies) {
+      if (e.dead || !e.live || seen.includes(e)) continue;
+      const dx = e.x - src.x,
+        dy = e.y - src.y,
+        d = dx * dx + dy * dy;
+      if (d < best) {
+        best = d;
+        tgt = e;
+      }
+    }
+    if (!tgt) return;
+    seen.push(tgt);
+    this.fx.lightning(src.x, src.y - src.oy, tgt.x, tgt.y - tgt.oy);
+    this.fx.sparks(tgt.x, tgt.y - tgt.oy, 0xbdf6ff, 4);
+    sfx('zap');
+    this.hitEnemy(tgt, dmg, null, true);
+    if (jumps > 1)
+      this.time.delayedCall(60, () => {
+        if (!this.over) this.chainFrom(tgt, jumps - 1, dmg * 0.8, seen);
+      });
+  }
+  chillEnemy(e: Enemy, n: number) {
+    e.chill += n;
+    e.chillT = 2.5;
+    if (e.chill >= 7) this.freezeEnemy(e);
+  }
+  freezeEnemy(e: Enemy) {
+    if (e.def.boss) {
+      e.chillT = 3;
+      return;
+    }
+    if (e.freezeImm > 0 || e.frozenT > 0) return;
+    e.frozenT = 1.8;
+    e.chill = 0;
+    e.chillT = 0;
+    e.freezeImm = 3.6;
+    this.cancelAttack(e);
+    this.fx.ring(e.x, e.y - e.oy, 1.3, 0x9fdcff, 260);
+    this.fx.sparks(e.x, e.y - e.oy, 0xc9f0ff, 6);
+    sfx('freeze');
+  }
+  steamBurst(e: Enemy) {
+    e.burnT = 0;
+    e.chillT = 0;
+    e.chill = 0;
+    e.steamCd = 1.2;
+    const x = e.x,
+      y = e.y - e.oy;
+    this.fx.puff(x, y, 0xffffff, 12);
+    this.fx.ring(x, y, 3, 0xffffff, 320);
+    this.fx.glow(x, y, 0xffffff, 1.6, 220, 0.7);
+    this.fx.text(x, y - 12, 'STEAM!', '#e8f8ff', 10);
+    sfx('steam');
+    for (const o of this.enemies) {
+      if (o.dead || !o.live) continue;
+      if (Math.hypot(o.x - x, o.y - o.oy - y) < 44 + o.r) this.hitEnemy(o, 18 * this.player.dmgMul, null, true);
+    }
+  }
+
+  killEnemy(e: Enemy) {
+    if (e.dead) return;
+    // the Warden on the last level does not go down the first time
+    if (e.type === 'boss3' && this.floor >= STORY.goal && !e.form2 && !this.suppressDrops) {
+      this.wardenUnbound(e);
+      return;
+    }
+    e.dead = true;
+    const x = e.x,
+      y = e.y - e.oy,
+      tint = ENEMY_TINT[e.type],
+      fx = this.fx;
+    if (e.def.boss) e.spr.destroy();
+    else {
+      // a quick white pop, not an instant vanish
+      const sp = e.spr;
+      sp.setTintFill(0xffffff);
+      this.tweens.add({
+        targets: sp,
+        scaleX: sp.scaleX * 1.5,
+        scaleY: sp.scaleY * 0.55,
+        alpha: 0,
+        duration: 110,
+        onComplete: () => sp.destroy(),
+      });
+    }
+    e.shadow.destroy();
+    if (e.aura) e.aura.destroy();
+    if (e.sh) e.sh.destroy();
+    // the others react: neighbours flinch, and the very last one gets scared
+    let alive = 0,
+      last = null;
+    for (const o of this.enemies) {
+      if (o.dead || o === e || o.def.boss || o.type === 'pylon') continue;
+      alive++;
+      last = o;
+      const ddx = o.x - e.x,
+        ddy = o.y - e.y,
+        dd = Math.hypot(ddx, ddy) || 1;
+      if (dd < 70) {
+        o.hopT = 0.35;
+        o.kx += (ddx / dd) * 40;
+        o.ky += (ddy / dd) * 40;
+      }
+    }
+    if (alive === 1 && last && !this.boss && !(this.waves && this.waves.length)) {
+      last.lastOne = true;
+      this.fx.text(last.x, last.y - last.oy - 12, '!', '#ffd866', 12, 10, 600);
+    }
+    if (e.type === 'blob' && !this.suppressDrops && !this.over) {
+      for (let i = 0; i < 3; i++) {
+        const a = e.spin + (i * TAU) / 3,
+          p = this.freeSpotNear(e.x + Math.cos(a) * 10, e.y + Math.sin(a) * 8);
+        spawnEnemy(this, 'mite', p.x, p.y);
+      }
+    }
+    if (e.bub) {
+      e.bub.destroy();
+      e.bub = null;
+    }
+    fx.decal('scorch', x, e.y - 1, 0x10131c, 0.5, e.def.boss ? 3 : e.r / 6);
+    for (let i = 0; i < (e.def.boss ? 8 : 2); i++)
+      fx.decal('bit', x + (Math.random() - 0.5) * e.r * 3, e.y + (Math.random() - 0.5) * e.r * 2, 0x3a4258, 0.9);
+    if (e.type === 'popper' && !this.suppressDrops && e.shrinkT <= 0) {
+      for (let i = 0; i < 8; i++)
+        this.bullets.fire({
+          x,
+          y,
+          angle: e.spin + (i * TAU) / 8,
+          speed: 84 * this.bulletMul,
+          kind: 'e',
+          friendly: false,
+          life: 6,
+        });
+      fx.ring(x, y, 1.4, 0xff4d8d, 220);
+    }
+    fx.chips(x, y, tint, e.def.boss ? 24 : 6);
+    fx.sparks(x, y, 0xffd0a0, 8);
+    fx.puff(x, y, 0x4a4656, 3);
+    fx.glow(x, y, 0xffffff, e.r / 9, 130, 0.9);
+    fx.ring(x, y, e.r / 7, 0xffd0a0, 200);
+    sfx('kill');
+    fx.shake(90, 0.004);
+    if (e.elite || e.def.boss) this.hitstop = Math.max(this.hitstop, 30); // no freeze on normal kills: it made the controls feel late
+    this.player.stats.kills++;
+    if (this.player.items.includes('siphon') && ++this.player.siphonN >= 20) {
+      const pl = this.player;
+      pl.siphonN = 0;
+      if (pl.hp < pl.maxHp && !pl.dead) {
+        pl.hp++;
+        sfx('heart');
+        this.fx.text(pl.x, pl.y - 24, 'OIL SIPHON', '#5cc4aa', 10);
+      }
+    }
+    if (this.suppressDrops) return;
+    const [a, b] = e.def.scrap;
+    let n =
+      a +
+      Math.floor(Math.random() * (b - a + 1)) +
+      (this.player.combos.has('jackpot') ? 1 : 0) +
+      (this.player.piggy ? 1 : 0) +
+      (this.is('payday') ? 1 : 0);
+    if (e.def.boss) n *= 2;
+    // money is meant to be tight: about a third less than before
+    n = Math.floor(n * 0.65 + Math.random());
+    while (n > 0) {
+      const v = n >= 6 ? 3 : n >= 3 ? 2 : 1;
+      this.spawnPickup('scrap', x, e.y, v);
+      n -= v;
+    }
+    const q = Math.random();
+    if (e.elite) {
+      this.spawnPickup(q < 0.4 ? 'key' : q < 0.75 ? 'heart' : 'emp', x, e.y);
+      for (let i = 0; i < 2; i++) this.spawnPickup('scrap', x, e.y, 3);
+      fx.text(x, y - 14, 'ELITE DOWN', '#ffd866');
+      fx.ring(x, y, 4, 0xffc93c, 320);
+    } else if (!e.def.boss) {
+      // drops are rare on purpose: most healing comes from clearing rooms
+      if (q < 0.006) this.spawnPickup('heart', x, e.y);
+      else if (q < 0.03) this.spawnPickup('half', x, e.y);
+      else if (q < (this.player.items.includes('ammobelt') ? 0.062 : 0.036) && this.player.guns.length > 1)
+        this.spawnPickup('ammo', x, e.y);
+      else if (q < 0.048) this.spawnPickup('key', x, e.y);
+      else if (q < 0.048 + (this.is('surge') ? 0.03 : 0.01)) this.spawnPickup('emp', x, e.y);
+    } else this.bossDeath(e);
+  }
+
+  wardenUnbound(e: Enemy) {
+    e.form2 = true;
+    e.maxHp *= 0.8;
+    e.hp = e.maxHp;
+    e.gates = [0.5];
+    e.shielded = false;
+    e.lastStand = false;
+    e.rage = true;
+    e.exposeT = 0;
+    e.stun = 3;
+    e.ringT = 4;
+    e.spiralT = 0;
+    e.pylons = [];
+    this.suppressDrops = true;
+    for (const o of this.enemies) if (!o.dead && o !== e) this.killEnemy(o);
+    this.suppressDrops = false;
+    this.bullets.clearEnemy(e.x, e.y, 99999);
+    const x = e.x,
+      y = e.y - e.oy;
+    for (let i = 0; i < 6; i++)
+      this.time.delayedCall(i * 160, () => {
+        this.fx.boom(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 40, 24, 0xff4d8d);
+        sfx('explode');
+      });
+    this.cameras.main.flash(300, 255, 120, 160);
+    this.fx.shake(500, 0.014);
+    sfx('boss');
+    this.banner('THE WARDEN, UNBOUND', 'It tears off its locks. This is the real fight.', '#ff7aa8', null, true);
+  }
+
+  bossDeath(e: Enemy) {
+    this.pending++;
+    this.bullets.clearEnemy(e.x, e.y, 99999);
+    this.suppressDrops = true;
+    for (const o of this.enemies) if (!o.dead) this.killEnemy(o);
+    this.suppressDrops = false;
+    setIntensity(0);
+    const x = e.x,
+      y = e.y - e.oy;
+    for (let i = 0; i < 9; i++) {
+      this.time.delayedCall(i * 150, () => {
+        this.fx.boom(
+          x + (Math.random() - 0.5) * 50,
+          y + (Math.random() - 0.5) * 40,
+          22 + Math.random() * 14,
+          i % 2 ? 0xff4d8d : 0xffb060,
+        );
+        sfx('explode');
+      });
+    }
+    this.time.delayedCall(1500, () => {
+      this.fx.boom(x, y, 70, 0xffd76a);
+      this.fx.ring(x, y, 9, 0xffffff, 700);
+      sfx('explode');
+      sfx('win');
+      this.cameras.main.flash(250, 255, 240, 220);
+      if (this.floor === STORY.goal) {
+        this.banner(STORY.win[0], 'The Spark: ' + STORY.win[1], '#7ef4ff', null, true);
+        try {
+          localStorage.setItem('scrapvault.won', '1');
+        } catch (err) {
+          /* storage may be off */
+        }
+      } else this.banner(e.def.dead!, 'Take the lift up.', '#ffd866', null, true);
+      this.pending--;
+    });
+  }
+
+  explode(x: number, y: number, radius: number, dmg: number, friendly: boolean, b: Bullet | null) {
+    this.fx.boom(x, y, radius, friendly ? 0xffb060 : 0xff6d5d);
+    sfx('explode');
+    if (friendly) {
+      for (const e of this.enemies) {
+        if (e.dead || !e.live) continue;
+        const dx = e.x - x,
+          dy = e.y - e.oy - y,
+          d = Math.hypot(dx, dy);
+        if (d > radius + e.r) continue;
+        const k = 90 / (e.def.boss ? 8 : 1);
+        e.kx += (dx / (d || 1)) * k;
+        e.ky += (dy / (d || 1)) * k;
+        if (b && b.burn) e.burnT = Math.max(e.burnT, b.burn);
+        this.hitEnemy(e, dmg, null, true);
+      }
+    }
+    const pl = this.player;
+    if (!friendly && pl.vulnerable() && Math.hypot(pl.x - x, pl.y - 6 - y) < radius * 0.8) this.hurtPlayer(1, x, y);
+    // crates and barrels in range
+    const t0x = Math.floor((x - radius) / TILE),
+      t1x = Math.floor((x + radius) / TILE),
+      t0y = Math.floor((y - radius) / TILE),
+      t1y = Math.floor((y + radius) / TILE);
+    for (let ty = t0y; ty <= t1y; ty++)
+      for (let tx = t0x; tx <= t1x; tx++) {
+        const p = this.props.get(ty * this.W + tx);
+        if (p && Math.hypot((tx + 0.5) * TILE - x, (ty + 0.5) * TILE - y) < radius + 6) this.damageProp(p, 20);
+      }
+    if (b && b.shrapnel) {
+      const a0 = Math.random() * TAU;
+      for (let i = 0; i < 6; i++)
+        this.bullets.fire({
+          x,
+          y,
+          angle: a0 + (i * TAU) / 6,
+          speed: 230,
+          kind: 'shard',
+          friendly: true,
+          dmg: 6 * pl.dmgMul,
+          life: 0.9,
+          pierce: 1,
+          bounce: 1,
+        });
+    }
+  }
+
+  damageProp(p: PropBox, dmg: number) {
+    if (p.dead) return;
+    p.hp -= dmg;
+    p.spr.setTintFill(0xffffff);
+    this.time.delayedCall(50, () => {
+      if (!p.dead) p.spr.clearTint();
+    });
+    if (p.hp > 0) return;
+    p.dead = true;
+    this.block[p.i] = 0;
+    this.props.delete(p.i);
+    p.spr.destroy();
+    if (p.sh) p.sh.destroy();
+    const x = p.tx * TILE + 8,
+      y = p.ty * TILE + 8;
+    if (p.kind === 'crate') {
+      this.fx.chips(x, y, 0xa8703e, 9);
+      this.fx.puff(x, y, 0x8a7a66, 3);
+      sfx('crate');
+      const q = (Math.random() / this.crateLuck) * (this.is('crates') ? 0.6 : 1);
+      if (q < 0.34) {
+        const n = 1 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < n; i++) this.spawnPickup('scrap', x, y + 6, 1);
+      } else if (q < 0.35) this.spawnPickup('heart', x, y + 6);
+      else if (q < 0.375) this.spawnPickup('half', x, y + 6);
+      else if (q < 0.395 && this.player.guns.length > 1) this.spawnPickup('ammo', x, y + 6);
+      else if (q < 0.405) this.spawnPickup('emp', x, y + 6);
+    } else {
+      this.fx.chips(x, y, 0xd4503f, 6);
+      this.time.delayedCall(70, () => {
+        if (!this.over) this.barrelBoom(x, y);
+      });
+    }
+  }
+  barrelBoom(x: number, y: number) {
+    this.explode(x, y, 40, 30, true, null);
+    const pl = this.player;
+    if (pl.vulnerable() && Math.hypot(pl.x - x, pl.y - 6 - y) < 30) this.hurtPlayer(1, x, y);
+  }
+
+  hurtPlayer(n: number, sx: number, sy: number) {
+    const pl = this.player;
+    if (!pl.vulnerable() || this.over || this.god) return;
+    if (this.lidLeft > 0 && pl.items.includes('lid')) {
+      // Pot Lid: the first hit in a room just rings off it
+      this.lidLeft--;
+      pl.invT = 0.9;
+      sfx('catch');
+      this.fx.text(pl.x, pl.y - 22, 'CLANG!', '#b9c5d9');
+      this.fx.ring(pl.x, pl.y - 7, 2, 0xb9c5d9, 240);
+      this.bullets.clearEnemy(pl.x, pl.y - 7, 30);
+      return;
+    }
+    pl.damage(n);
+    for (const o of this.enemies) if (!o.dead && !o.def.boss && o.type !== 'pylon') o.hopT = 0.35; // they got you: a little victory hop
+    if (this.boss) this.bossHurt = true;
+    if (pl.hp <= 0 && pl.items.includes('battery') && !this.batteryUsed) {
+      this.batteryUsed = true;
+      pl.hp = pl.combos.has('jump') ? pl.maxHp : 2;
+      pl.invT = 2;
+      this.empBlast(pl.x, pl.y - 6);
+      this.banner('SPARE BATTERY', 'Back on your feet. It will recharge next level.', '#7ef4ff', 'it_battery');
+    }
+    if (pl.hp > 0 && pl.items.includes('panic')) this.empBlast(pl.x, pl.y - 6);
+    sfx('hurt');
+    this.fx.shake(220, 0.012);
+    this.hitstop = 45;
+    this.fx.sparks(pl.x, pl.y - 7, 0xff4d8d, 10);
+    this.fx.ring(pl.x, pl.y - 7, 2.2, 0xff4d8d, 260);
+    this.bullets.clearEnemy(pl.x, pl.y - 7, 44);
+    const u = this.ui;
+    if (u) u.hurtFlash();
+    if (pl.hp <= 0) this.gameOver();
+  }
+
+  empBlast(x: number, y: number) {
+    sfx('emp');
+    this.fx.ring(x, y, 14, 0x7ef4ff, 420);
+    this.fx.ring(x, y, 8, 0xffffff, 300);
+    this.fx.glow(x, y, 0x7ef4ff, 5, 300, 0.6);
+    this.fx.shake(200, 0.008);
+    this.bullets.clearEnemy(x, y, 400);
+    this.jamT = 2.5; // no enemy can fire for a moment, so the screen stays clear
+    for (const e of this.enemies.slice()) {
+      if (e.dead || !e.live) continue;
+      const dx = e.x - x,
+        dy = e.y - y,
+        d = Math.hypot(dx, dy) || 1;
+      if (d > 220) continue;
+      if (!e.def.boss) {
+        e.stun = Math.max(e.stun, 1.2);
+        e.kx += (dx / d) * 160;
+        e.ky += (dy / d) * 160;
+        this.cancelAttack(e);
+      }
+      this.fx.sparks(e.x, e.y - e.oy, 0x7ef4ff, 5);
+      this.hitEnemy(e, (e.def.boss ? 30 : 16) * this.player.dmgMul, null, true);
+    }
+  }
+
+  gameOver() {
+    if (this.over) return;
+    this.over = true;
+    setIntensity(0);
+    const pl = this.player;
+    this.fx.boom(pl.x, pl.y - 7, 46, 0x7ef4ff);
+    this.fx.chips(pl.x, pl.y - 7, 0xf4ead2, 16);
+    sfx('die');
+    pl.die();
+    this.saveBest();
+    this.time.delayedCall(1100, () => {
+      const u = this.ui;
+      if (u) u.showGameOver(false);
+    });
+  }
+  saveBest() {
+    try {
+      const b = +(localStorage.getItem('scrapvault.best') || 0);
+      if (this.floor > b) localStorage.setItem('scrapvault.best', String(this.floor));
+    } catch (e) {
+      /* storage may be off */
+    }
+  }
+  restartRun() {
+    this.scene.restart({ floor: 1, carry: null });
+  }
+  // you beat the Warden and climbed out: the run ends here, with the summary screen
+  winRun() {
+    if (this.over || this.leaving) return;
+    this.over = true;
+    setIntensity(0);
+    sfx('win');
+    this.saveBest();
+    this.cameras.main.flash(500, 255, 240, 220);
+    this.time.delayedCall(700, () => {
+      const u = this.ui;
+      if (u) u.showGameOver(true);
+    });
+  }
+
+  // ------------------------------------------------------------------ pickups
+  spawnPickup(type: string, x: number, y: number, val = 1) {
+    if (this.pitAt(x, y)) {
+      const s = this.freeSpotNear(x, y);
+      x = s.x;
+      y = s.y - 4;
+    } // nothing drops down a hole
+    const frame =
+      type === 'scrap'
+        ? Math.random() < 0.5
+          ? 'scrap0'
+          : 'scrap1'
+        : type === 'heart'
+          ? 'h_full'
+          : type === 'half'
+            ? 'h_half'
+            : type;
+    const a = Math.random() * TAU,
+      sp = 40 + Math.random() * 90;
+    const p = {
+      type,
+      val,
+      x,
+      y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      t: Math.random() * 6,
+      age: 0,
+      z: 0,
+      vz: 90 + Math.random() * 60,
+    } as Pickup;
+    if (type === 'scrap') {
+      // scrap is small change: tiny, dim, no shadow, so it never pulls the eye
+      p.spr = this.add
+        .image(x, y, 'atlas', frame)
+        .setDepth(D.DECAL + 2)
+        .setAlpha(0.8);
+    } else {
+      // hearts, keys, ammo and EMPs matter: they glow and bob
+      p.shadow = this.add.image(x, y, 'atlas', 'shadow').setDepth(D.SHADOW).setScale(0.7);
+      p.glow = this.add
+        .image(x, y, 'glow')
+        .setBlendMode('ADD')
+        .setDepth(D.BGLOW)
+        .setTint(PICK_GLOW[type] || 0xffffff)
+        .setScale(0.55)
+        .setAlpha(0.5);
+      p.spr = this.add.image(x, y, 'atlas', frame).setDepth(y);
+    }
+    this.pickups.push(p);
+    return p;
+  }
+  updatePickups(dt: number) {
+    const pl = this.player,
+      calm = !this.activeRoom;
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const p = this.pickups[i];
+      p.age += dt;
+      p.t += dt;
+      // little hop when it spawns
+      if (p.z > 0 || p.vz > 0) {
+        p.z += p.vz * dt;
+        p.vz -= 520 * dt;
+        if (p.z <= 0) {
+          p.z = 0;
+          p.vz = p.vz < -60 ? -p.vz * 0.4 : 0;
+        }
+      }
+      const dx = pl.x - p.x,
+        dy = pl.y - 5 - p.y,
+        d = Math.hypot(dx, dy) || 1;
+      const scrap = p.type === 'scrap';
+      const wants = scrap || (p.type === 'heart' || p.type === 'half' ? pl.hp < pl.maxHp : true);
+      // once the fight is over, loose scrap flies to you by itself
+      if ((scrap ? calm || pl.magpie : pl.magpie && wants) && !pl.dead && p.age > 0.45 && d < 420) {
+        p.fly = Math.min(520, (p.fly || 60) + 900 * dt);
+        p.x += (dx / d) * Math.min(d, p.fly * dt);
+        p.y += (dy / d) * Math.min(d, p.fly * dt);
+        p.spr.setPosition(Math.round(p.x), Math.round(p.y - 2));
+        if (d < 11 && this.collect(p)) {
+          p.spr.destroy();
+          this.pickups[i] = this.pickups[this.pickups.length - 1];
+          this.pickups.pop();
+        }
+        continue;
+      }
+      if (!pl.dead && p.age > 0.35 && wants && d < (p.type === 'scrap' ? pl.magnet : 26)) {
+        const pull = 380 * (1 - d / (pl.magnet + 30)) + 90;
+        p.vx += (dx / d) * pull * dt * 6;
+        p.vy += (dy / d) * pull * dt * 6;
+      }
+      const damp = Math.pow(0.02, dt);
+      p.vx *= damp;
+      p.vy *= damp;
+      const nx = p.x + p.vx * dt,
+        ny = p.y + p.vy * dt;
+      if (!this.solidAt(nx, p.y)) p.x = nx;
+      else p.vx = -p.vx * 0.5;
+      if (!this.solidAt(p.x, ny)) p.y = ny;
+      else p.vy = -p.vy * 0.5;
+      if (scrap) p.spr.setPosition(Math.round(p.x), Math.round(p.y - 2 - p.z));
+      else {
+        const bob = Math.round(Math.sin(p.t * 3.2) * 2);
+        p.spr.setPosition(Math.round(p.x), Math.round(p.y - 8 - p.z) + bob);
+        p.spr.setDepth(p.y);
+        p.shadow!.setPosition(p.x, p.y + 1);
+        p.glow!.setPosition(p.x, p.y - 7 - p.z).setAlpha(0.42 + Math.sin(p.t * 3.2) * 0.12);
+      }
+      if (!pl.dead && p.age > 0.3 && d < 11 && wants && this.collect(p)) {
+        p.spr.destroy();
+        if (p.shadow) {
+          p.shadow.destroy();
+          p.glow!.destroy();
+        }
+        this.pickups[i] = this.pickups[this.pickups.length - 1];
+        this.pickups.pop();
+      }
+    }
+  }
+  collect(p: Pickup) {
+    const pl = this.player;
+    switch (p.type) {
+      case 'scrap':
+        pl.scrap += p.val + (pl.combos.has('savings') ? 1 : 0);
+        sfx('scrap');
+        return true;
+      case 'half':
+        if (pl.hp >= pl.maxHp) return false;
+        pl.hp = Math.min(pl.maxHp, pl.hp + 1);
+        sfx('heart');
+        this.fx.text(pl.x, pl.y - 20, '+half heart', '#f39678');
+        break;
+      case 'heart':
+        if (pl.hp >= pl.maxHp) return false;
+        pl.hp = Math.min(pl.maxHp, pl.hp + 2);
+        sfx('heart');
+        this.fx.text(pl.x, pl.y - 20, '+1 heart', '#f39678');
+        break;
+      case 'key':
+        pl.keys++;
+        sfx('key');
+        this.fx.text(pl.x, pl.y - 20, '+1 key', '#ffd866');
+        break;
+      case 'ammo':
+        if (!pl.giveAmmo(false)) return false;
+        sfx('ammo');
+        this.fx.text(pl.x, pl.y - 20, 'Ammo refilled', '#cfe08a');
+        break;
+      case 'emp':
+        pl.emps++;
+        sfx('key');
+        this.fx.text(pl.x, pl.y - 20, '+1 EMP', '#7ef4ff');
+        break;
+    }
+    this.fx.sparks(p.x, p.y - 4, 0xffe08a, 3);
+    return true;
+  }
+
+  // ------------------------------------------------------------------ rooms
+  updateRooms() {
+    const pl = this.player,
+      tx = Math.floor(pl.x / TILE),
+      ty = Math.floor((pl.y - 4) / TILE);
+    const rid = tx >= 0 && ty >= 0 && tx < this.W && ty < this.H ? this.roomIdx[ty * this.W + tx] : -1;
+    const r = rid >= 0 ? this.level.rooms[rid] : null;
+    if (r && r !== this.curRoom) {
+      this.curRoom = r;
+      r.seen = true;
+      r.visited = true;
+      if (r.type === 'shop' && !r.greeted) {
+        r.greeted = true;
+        this.keeperSay('"Scrap in, goods out. No refunds."');
+      }
+      if (r.type === 'treasure' && !r.greeted) {
+        r.greeted = true;
+        this.toast(
+          this.player.keys > 0 ? 'CHEST ROOM' : 'CHEST ROOM  ·  You need a key. The shop sells them.',
+          '#74b8ff',
+        );
+      }
+      for (const id of r.links) this.level.rooms[id].seen = true;
+    }
+    if (r && r.state === 'fresh') {
+      const m = 22;
+      if (
+        pl.x > r.x * TILE + m &&
+        pl.x < (r.x + r.w) * TILE - m &&
+        pl.y - 4 > r.y * TILE + m &&
+        pl.y - 4 < (r.y + r.h) * TILE - m
+      )
+        this.startEncounter(r);
+    }
+    const a = this.activeRoom;
+    if (a && this.pending === 0 && !this.over) {
+      let alive = false;
+      for (const e of this.enemies)
+        if (!e.dead) {
+          alive = true;
+          break;
+        }
+      if (!alive) {
+        if (this.waves.length) this.spawnWave(a, this.waves.shift()!);
+        else this.clearRoom(a);
+      }
+    }
+  }
+
+  startEncounter(r: Room) {
+    r.state = 'active';
+    this.activeRoom = r;
+    this.lidLeft = this.player.combos.has('thick') ? 2 : 1;
+    for (const g of r.gates!) {
+      // the shutter slams shut: it drops from nothing to full height with a little bounce and a puff of dust
+      this.block[g.i] = 1;
+      this.tweens.killTweensOf(g.spr);
+      g.spr.setVisible(true).setAlpha(1).setScale(1, 0.1);
+      this.tweens.add({ targets: g.spr, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
+      this.fx.dustAt(g.spr.x, g.spr.y + 6, 2);
+    }
+    sfx('door');
+    this.fx.shake(120, 0.004);
+    this.computeFlow(r);
+    if (r.type === 'boss') {
+      setIntensity(2);
+      const e = spawnEnemy(this, bossFor(this.floor, this.bossOrder), (r.mx + 0.5) * TILE, (r.my + 0.5) * TILE - 8);
+      this.boss = e;
+      this.bossHurt = false;
+      sfx('boss');
+      this.fx.shake(500, 0.008);
+      this.banner(e.def.name.toUpperCase(), e.def.title!, '#ff7aa8', null, true);
+      this.waves = [];
+      return;
+    }
+    setIntensity(1);
+    const f = this.floor;
+    let budget = Math.round(
+      (4 + f * 3 + Math.min(r.depth, 4) + (r.type === 'bonus' ? 5 : 0)) * (this.is('overtime') ? 1.3 : 1),
+    );
+    let types = ['scuttler', 'drone', 'popper', 'spitter'];
+    if (r.depth >= 2 || f >= 2) types.push('boiler');
+    if (r.depth >= 3 || f >= 2) types.push('ram');
+    if (r.depth >= 3 || f >= 2) types.push('lancer');
+    if (r.depth >= 4 || f >= 2) types.push('sprinkler');
+    if (r.depth >= 2 || f >= 2) types.push('blob');
+    if (r.depth >= 3 || f >= 2) types.push('miner');
+    if (f >= 2) types.push('guard');
+    if (f >= 3 || (f >= 2 && r.depth >= 3)) types.push('flick');
+    // Each level has its own roster, so no two levels fight the same mix.
+    const local = types.filter((t) => this.roster.includes(t));
+    if (local.length >= 2) types = local;
+    // Each room has its own small cast (2 or 3 kinds) instead of a bit of everything, so rooms feel different.
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
+    }
+    const cast = types.slice(0, Math.random() < 0.45 ? 2 : 3);
+    if (!cast.some((t) => ENEMIES[t].cost <= 2)) cast.push(Math.random() < 0.5 ? 'scuttler' : 'drone');
+    const list = [];
+    for (let guard = 0; budget > 0 && guard < 80; guard++) {
+      const t = cast[Math.floor(Math.random() * cast.length)],
+        c = ENEMIES[t].cost;
+      if (c <= budget) {
+        list.push(t);
+        budget -= c;
+      }
+    }
+    const nw = r.type === 'bonus' ? 3 : list.length > 4 ? 2 : 1,
+      per = Math.ceil(list.length / nw);
+    this.waves = [];
+    for (let i = 0; i < list.length; i += per) this.waves.push(list.slice(i, i + per));
+    if (r.type === 'bonus') this.toast('Ambush! Survive for a chest.', '#ff7aa8');
+    this.spawnWave(r, this.waves.shift()!);
+  }
+  spawnWave(r: Room, list: string[]) {
+    // now and then one enemy in a wave is an elite
+    const el =
+      (this.floor >= 2 || r.depth >= 3) &&
+      Math.random() < Math.min(0.7, (0.14 + 0.07 * this.floor) * (this.theme.kind === 'core' ? 1.7 : 1))
+        ? Math.floor(Math.random() * list.length)
+        : -1;
+    list.forEach((t, i) => {
+      const p = this.randomSpot(r);
+      this.telegraphSpawn(t, p.x, p.y, 620 + i * 90, i === el);
+    });
+  }
+  telegraphSpawn(type: string, x: number, y: number, delay: number, elite?: boolean) {
+    this.pending++;
+    const ring = this.add
+      .image(x, y - 4, 'atlas', 'ringfx')
+      .setTint(elite ? 0xffc93c : 0xff4d8d)
+      .setBlendMode('ADD')
+      .setScale(elite ? 1.3 : 0.9)
+      .setAlpha(0)
+      .setDepth(D.FX);
+    this.tweens.add({
+      targets: ring,
+      alpha: 1,
+      scale: 0.25,
+      duration: delay,
+      ease: 'Cubic.easeIn',
+      onComplete: () => ring.destroy(),
+    });
+    this.time.delayedCall(delay, () => {
+      this.pending--;
+      if (this.over) return;
+      spawnEnemy(this, type, x, y, elite);
+      this.fx.puff(x, y - 5, 0xff9abb, 4);
+      this.fx.sparks(x, y - 5, 0xff4d8d, 6);
+      sfx('spawn');
+    });
+  }
+  clearRoom(r: Room) {
+    r.state = 'cleared';
+    this.activeRoom = null;
+    this.flowRoom = null;
+    this.player.stats.rooms++;
+    for (const g of r.gates!) {
+      this.block[g.i] = 0;
+      this.tweens.killTweensOf(g.spr);
+      this.tweens.add({
+        targets: g.spr,
+        scaleY: 0.1,
+        alpha: 0.3,
+        duration: 240,
+        ease: 'Quad.easeIn',
+        onComplete: () => g.spr.setVisible(false),
+      });
+    }
+    this.bullets.clearEnemy(this.player.x, this.player.y, 99999);
+    setIntensity(0);
+    sfx('clear');
+    sfx('door');
+    const cx = (r.mx + 0.5) * TILE,
+      cy = (r.my + 0.5) * TILE + 4,
+      pl = this.player;
+    const spot = this.freeSpotNear(cx, cy);
+    if (r.type === 'boss') {
+      this.boss = null;
+      for (let i = 0; i < 3; i++) this.spawnPickup('heart', spot.x, spot.y);
+      this.spawnChest(spot.x - 44, spot.y, this.chestRoll('boss'), true);
+      if (!this.bossHurt) {
+        pl.maxHp += 2;
+        pl.hp = Math.min(pl.maxHp, pl.hp + 2);
+        this.time.delayedCall(2600, () => {
+          sfx('legendary');
+          this.banner('FLAWLESS', 'Not a scratch. +1 heart container.', '#9af0c8', 'h_full');
+        });
+      }
+      this.spawnHatch(spot.x + 44, spot.y);
+      return;
+    }
+    this.toast('ROOM CLEAR', '#9af0c8');
+    if (pl.items.includes('lunch') && pl.hp < pl.maxHp) {
+      pl.hp = Math.min(pl.maxHp, pl.hp + (pl.combos.has('packed') ? 2 : 1));
+      sfx('heart');
+      this.fx.text(pl.x, pl.y - 22, 'Lunch break', '#f39678');
+    }
+    const n = 2 + Math.floor(Math.random() * 3);
+    this.spawnPickup('scrap', spot.x, spot.y, 1);
+    this.spawnPickup('scrap', spot.x, spot.y, n - 1);
+    this.petDig();
+    const q = Math.random();
+    if (q < 0.15) this.spawnPickup('key', spot.x, spot.y);
+    else if (q < 0.4) {
+      if (pl.hp < pl.maxHp) this.spawnPickup(pl.hp <= pl.maxHp - 3 ? 'heart' : 'half', spot.x, spot.y);
+    } else if (q < 0.5 && pl.guns.length > 1) this.spawnPickup('ammo', spot.x, spot.y);
+    else if (q < 0.56) this.spawnPickup('emp', spot.x, spot.y);
+    if (r.type === 'bonus') this.spawnChest(spot.x, spot.y - 10, this.chestRoll('bonus'), true);
+  }
+
+  // ------------------------------------------------------------------ interactables
+  addInteract(o: Interact) {
+    this.interacts.push(o);
+    return o;
+  }
+  removeInteract(o: Interact) {
+    const i = this.interacts.indexOf(o);
+    if (i >= 0) this.interacts.splice(i, 1);
+    if (this.near === o) this.near = null;
+  }
+  updateInteract() {
+    const pl = this.player;
+    let best = null,
+      bd = 1e9;
+    if (!pl.dead && !this.activeRoom) {
+      for (const o of this.interacts) {
+        const d = Math.hypot(o.x - pl.x, o.y - (pl.y - 6));
+        if (d < (o.r || 26) && d < bd) {
+          bd = d;
+          best = o;
+        }
+      }
+    }
+    this.near = best;
+    if (best && this.inp.use) best.use();
+  }
+
+  // ---------- chests ----------
+  spawnChest(x: number, y: number, rarity: RarityId, free: boolean, quiet?: boolean, kind?: string) {
+    const R = RARITY[rarity];
+    const c = { x, y, rarity, free, kind: kind || (Math.random() < 0.5 ? 'gun' : 'item') } as Chest;
+    c.glow = this.add
+      .image(x, y - 4, 'glow')
+      .setBlendMode('ADD')
+      .setTint(R.color)
+      .setScale(1.5)
+      .setAlpha(0.4)
+      .setDepth(D.POOL);
+    this.tweens.add({
+      targets: c.glow,
+      alpha: 0.22,
+      scale: 1.25,
+      duration: 800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    c.shadow = this.add.image(x, y, 'atlas', 'shadow').setDepth(D.SHADOW).setScale(1.5, 1.2);
+    c.spr = this.add
+      .image(x, y, 'atlas', 'chest_' + rarity + '_c')
+      .setOrigin(0.5, 0.94)
+      .setDepth(y);
+    if (!quiet) {
+      c.spr.y -= 60;
+      c.spr.alpha = 0;
+      this.tweens.add({ targets: c.spr, y, alpha: 1, duration: 380, ease: 'Bounce.easeOut' });
+      this.time.delayedCall(260, () => {
+        this.fx.dustAt(x, y, 6);
+        this.fx.sparks(x, y - 6, R.color, 10);
+        sfx('chest');
+      });
+    }
+    if (rarity === 'epic' || rarity === 'legendary') {
+      c.sparkle = this.time.addEvent({
+        delay: rarity === 'legendary' ? 220 : 420,
+        loop: true,
+        callback: () => this.fx.embers(x + (Math.random() - 0.5) * 14, y - 4, R.color, 1),
+      });
+    }
+    // a small name tag, so you know what kind of prize is inside
+    c.tag = ptext(
+      this,
+      Math.round(x),
+      Math.round(y - (rarity === 'legendary' ? 25 : rarity === 'epic' ? 23 : 20)),
+      R.name.toUpperCase() + (c.kind === 'gun' ? ' GUN' : ' ITEM'),
+      { px: 1, color: R.css },
+    )
+      .setOrigin(0.5)
+      .setDepth(D.OVER);
+    const masterFree = () => !free && this.player.items.includes('keyring') && !this.masterUsed;
+    c.it = this.addInteract({
+      x,
+      y: y - 6,
+      r: 26,
+      label: () =>
+        (free ? 'Open ' : 'Unlock ') +
+        R.chest +
+        ': ' +
+        c.kind +
+        (free ? '' : masterFree() ? '  (Master Key)' : '  (1 key)'),
+      color: R.css,
+      use: () => this.openChest(c),
+    });
+    return c;
+  }
+  openChest(c: Chest) {
+    const pl = this.player;
+    if (!c.free && pl.items.includes('keyring') && !this.masterUsed) {
+      this.masterUsed = true;
+      this.fx.text(c.x, c.y - 30, 'MASTER KEY', '#ffc93c', 10);
+    } else if (!c.free) {
+      if (pl.keys < 1) {
+        this.toast('You need a key. The shop sells them.', '#ffd866');
+        sfx('deny');
+        return;
+      }
+      pl.keys--;
+    }
+    this.removeInteract(c.it);
+    if (c.tag) c.tag.destroy();
+    if (c.sparkle) c.sparkle.remove();
+    pl.stats.chests++;
+    const R = RARITY[c.rarity];
+    c.spr.setFrame('chest_' + c.rarity + '_o');
+    sfx('chest');
+    this.fx.sparks(c.x, c.y - 8, R.color, 12);
+    this.fx.glow(c.x, c.y - 8, R.color, 1.4, 300);
+    const loot = c.starter
+      ? {
+          id: this.pickFresh(
+            ['rivet', 'scatter', 'quacker', 'toaster', 'nailrack', 'stapler', 'bolter', 'ricochet'].filter(
+              (id) => !this.player.has(id),
+            ),
+          ),
+        }
+      : this.rollLoot(c.rarity, c.kind);
+    this.lootReel(c.x, c.y - 34, loot, c.rarity);
+  }
+  // The prize is decided up front. The reel is the show.
+  // Picks from a list, but skips what you were given lately (this run or the last few), so chests do not repeat.
+  pickFresh(pool: string[]) {
+    let recent: string[] = [];
+    try {
+      recent = JSON.parse(localStorage.getItem('scrapvault.recent') || '[]');
+    } catch (e) {
+      recent = [];
+    }
+    if (!Array.isArray(recent)) recent = [];
+    // order the list from "not seen for longest" to "just seen", then pick from the oldest third
+    const by = pool.slice().sort((a, b) => recent.indexOf(a) - recent.indexOf(b));
+    const from = by.slice(0, Math.max(1, Math.ceil(by.length / 3)));
+    const id = from[Math.floor(Math.random() * from.length)];
+    recent = recent.filter((r) => r !== id);
+    recent.push(id);
+    try {
+      localStorage.setItem('scrapvault.recent', JSON.stringify(recent.slice(-40)));
+    } catch (e) {
+      /* no storage: plain random */
+    }
+    return id;
+  }
+
+  rollLoot(rarity: RarityId, kind: string): Loot {
+    const pl = this.player;
+    const guns = Object.keys(GUNS).filter((id) => GUNS[id].rarity === rarity && !pl.has(id));
+    const items = Object.keys(ITEMS).filter((id) => ITEMS[id].rarity === rarity && !pl.has(id));
+    // A chest only ever gives a prize of its own rarity, and a gun chest gives a gun if there is one left.
+    // If you own everything of that rarity, it pays coins instead.
+    const first = kind === 'gun' ? guns : kind === 'item' ? items : guns.concat(items);
+    const pool = first.length ? first : guns.concat(items);
+    if (pool.length) return { id: this.pickFresh(pool) };
+    return { scrap: ({ common: 25, rare: 40, epic: 60, legendary: 90 } as ByRarity)[rarity] || 40 };
+  }
+  lootReel(x: number, y: number, loot: Loot, rarity: RarityId, done?: () => void) {
+    const R = RARITY[rarity];
+    // the reel only shows prizes of the same rarity as what you are getting
+    const want = loot.id ? itemRarity(loot.id) : rarity;
+    let all = Object.keys(GUNS)
+      .filter((id) => id !== 'sparkplug')
+      .concat(Object.keys(ITEMS))
+      .filter((id) => itemRarity(id) === want);
+    // a gun chest spins through guns, an item chest through items
+    if (loot.id) {
+      const same = all.filter((id) => !!GUNS[id] === !!GUNS[loot.id!]);
+      if (same.length >= 3) all = same;
+    }
+    if (all.length < 3)
+      all = Object.keys(GUNS)
+        .filter((id) => id !== 'sparkplug')
+        .concat(Object.keys(ITEMS));
+    const bg = this.add.graphics().setDepth(D.OVER);
+    const drawBg = (col: number) => {
+      bg.clear();
+      bg.fillStyle(0x0b0e16, 0.92).fillRoundedRect(x - 18, y - 13, 36, 26, 3);
+      bg.lineStyle(1, col, 1).strokeRoundedRect(x - 18, y - 13, 36, 26, 3);
+    };
+    drawBg(R.color);
+    const icon = this.add
+      .image(x, y, 'atlas', 'scrap0')
+      .setDepth(D.OVER + 1)
+      .setScale(2);
+    const steps = 16;
+    let i = 0;
+    const next = () => {
+      i++;
+      if (i < steps) {
+        const id = all[Math.floor(Math.random() * all.length)];
+        icon.setFrame(itemIcon(id));
+        drawBg(RARITY[itemRarity(id)].color);
+        icon.setScale(2.3);
+        this.tweens.add({ targets: icon, scale: 2, duration: 60 });
+        sfx('tick');
+        this.time.delayedCall(45 + i * i * 1.25, next);
+      } else {
+        const finalRar = loot.id ? itemRarity(loot.id) : rarity,
+          FR = RARITY[finalRar];
+        icon.setFrame(loot.id ? itemIcon(loot.id) : 'scrap0');
+        drawBg(FR.color);
+        icon.setScale(3);
+        this.tweens.add({ targets: icon, scale: 2.2, duration: 220, ease: 'Back.easeOut' });
+        this.fx.ring(x, y, 2.4, FR.color, 360);
+        this.fx.sparks(x, y, FR.color, 16);
+        this.fx.glow(x, y, FR.color, 2, 400, 0.8);
+        sfx(finalRar === 'legendary' ? 'legendary' : finalRar === 'epic' ? 'jackpot' : 'get');
+        if (finalRar === 'legendary') this.fx.shake(200, 0.006);
+        this.time.delayedCall(650, () => {
+          const pl = this.player;
+          this.tweens.add({
+            targets: icon,
+            x: pl.x,
+            y: pl.y - 10,
+            scale: 0.8,
+            duration: 240,
+            ease: 'Cubic.easeIn',
+            onComplete: () => {
+              icon.destroy();
+              bg.destroy();
+              this.grant(loot);
+              if (done) done();
+            },
+          });
+          this.tweens.add({ targets: bg, alpha: 0, duration: 120 });
+        });
+      }
+    };
+    this.time.delayedCall(120, next);
+  }
+  grant(loot: Loot) {
+    const pl = this.player;
+    if (loot.scrap) {
+      pl.scrap += loot.scrap;
+      sfx('scrap');
+      this.banner('+' + loot.scrap + ' SCRAP', 'You already own everything else.', '#f5b680');
+      return;
+    }
+    const id = loot.id!,
+      R = RARITY[itemRarity(id)];
+    const def = GUNS[id] || ITEMS[id];
+    this.banner(
+      def.name,
+      R.name.toUpperCase() +
+        (GUNS[id] ? ' GUN' : (def as ItemDef).use ? ' GADGET' : ' ITEM') +
+        '  ·  ' +
+        def.desc.replace('Gadget. ', ''),
+      R.css,
+      itemIcon(id),
+    );
+    if (GUNS[id]) pl.addGun(id);
+    else pl.addItem(id);
+    this.fx.sparks(pl.x, pl.y - 8, R.color, 10);
+  }
+  onCombo(id: string) {
+    const c = COMBOS[id];
+    this.time.delayedCall(1700, () => {
+      sfx('combo');
+      this.banner('COMBO  ·  ' + c.name, c.req.map(itemName).join('  +  ') + '  →  ' + c.desc, '#7ef4ff');
+      const pl = this.player;
+      this.fx.ring(pl.x, pl.y - 7, 4, 0x7ef4ff, 500);
+      this.fx.sparks(pl.x, pl.y - 7, 0x7ef4ff, 20);
+      // a blue arrow pops over your head, so you know a combo just switched on
+      const ar = this.add.graphics().setDepth(D.OVER + 2);
+      ar.fillStyle(0x0b0e16, 1).fillTriangle(0, -7, -7, 3, 7, 3).fillRect(-3, 3, 6, 6);
+      ar.fillStyle(0x7ef4ff, 1).fillTriangle(0, -5, -5, 2, 5, 2).fillRect(-2, 2, 4, 5);
+      let t = 0;
+      const ev = this.time.addEvent({
+        delay: 16,
+        loop: true,
+        callback: () => {
+          t += 16;
+          ar.setPosition(pl.x, pl.y - 30 - Math.min(6, t / 30) + Math.sin(t / 120) * 1.5);
+          if (t > 1800) {
+            ar.destroy();
+            ev.remove();
+          }
+        },
+      });
+    });
+  }
+
+  // ---------- shop ----------
+  // Shop stock: 2 guns and 1 item on the top row, supplies on the bottom row.
+  rollShop(kind: string, taken: string[]) {
+    const pl = this.player,
+      src = kind === 'gun' ? GUNS : ITEMS;
+    const q = this.rng(),
+      want = q < 0.42 ? 0 : q < 0.8 ? 1 : q < 0.985 ? 2 : 3;
+    for (const i of [want, want - 1, want + 1, want - 2, want + 2, want - 3, want + 3]) {
+      if (i < 0 || i > 3) continue;
+      const pool = Object.keys(src).filter(
+        (id) => src[id].rarity === RARITY_ORDER[i] && !pl.has(id) && !taken.includes(id),
+      );
+      if (pool.length) {
+        const id = pool[Math.floor(this.rng() * pool.length)];
+        taken.push(id);
+        return id;
+      }
+    }
+    return null;
+  }
+  setupShop(r: Room) {
+    const taken: string[] = [],
+      up = 1 + 0.1 * (this.floor - 1);
+    const loot = (
+      [
+        this.rollShop('gun', taken),
+        this.rollShop('gun', taken),
+        this.rollShop('item', taken),
+        this.rollShop('item', taken),
+      ].filter(Boolean) as string[]
+    ).map((id) => {
+      const rar = itemRarity(id);
+      return {
+        kind: 'loot',
+        id,
+        frame: itemIcon(id),
+        name: itemName(id),
+        price: Math.round(({ common: 30, rare: 48, epic: 75, legendary: 170 } as Record<string, number>)[rar] * up),
+        color: RARITY[rar].css,
+        tint: RARITY[rar].color,
+      };
+    });
+    const supplies = [
+      { kind: 'heart', frame: 'h_full', name: 'Heart', price: 12 },
+      { kind: 'key', frame: 'key', name: 'Key', price: 15 },
+      { kind: 'key', frame: 'key', name: 'Key', price: 18 },
+      { kind: 'ammo', frame: 'ammo', name: 'Ammo Box', price: 12 },
+      { kind: 'emp', frame: 'emp', name: 'EMP Charge', price: 14 },
+    ];
+    const place = (list: ShopItem[], cols: number[], ty: number) =>
+      list.map((s, i) => ({ ...s, x: (r.mx + cols[i] + 0.5) * TILE, y: ty * TILE + 12 }));
+    const stock = place(loot, [-6, -3, 0, 3], r.my - 2).concat(place(supplies, [-6, -3, 0, 3, 6], r.my + 2));
+    if (this.is('sale')) for (const s of stock) s.price = Math.round(s.price * 0.7);
+    this.shopTags = [];
+    for (const s of stock) {
+      const { x, y } = s;
+      this.add
+        .image(x, y, 'atlas', 'pedestal')
+        .setOrigin(0.5, 0.9)
+        .setDepth(y - 2);
+      this.add
+        .image(x, y - 12, 'glow')
+        .setBlendMode('ADD')
+        .setTint(s.tint || 0xffd76a)
+        .setScale(0.8)
+        .setAlpha(0.35)
+        .setDepth(y - 1);
+      const icon = this.add.image(x, y - 16, 'atlas', s.frame).setDepth(y + 1);
+      this.tweens.add({ targets: icon, y: y - 19, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      const tag = ptext(this, Math.round(x), Math.round(y + 3), String(s.price), { px: 1, color: '#ffc93c' })
+        .setOrigin(0.5, 0)
+        .setDepth(y + 1);
+      const cost = () => Math.round(s.price * (this.player.items.includes('coupon') ? 0.75 : 1));
+      const entry = { tag, cost, shown: s.price };
+      this.shopTags.push(entry);
+      const it = this.addInteract({
+        x,
+        y: y - 8,
+        r: 22,
+        color: s.color,
+        label: () => 'Buy ' + s.name + '  (' + cost() + ' scrap)',
+        use: () => {
+          const pl = this.player;
+          const price = cost();
+          if (pl.scrap < price) {
+            this.toast('Not enough scrap. You need ' + (price - pl.scrap) + ' more.', '#f5b680');
+            sfx('deny');
+            return;
+          }
+          if (s.kind === 'heart' && pl.hp >= pl.maxHp) {
+            this.toast('Already at full health', '#f39678');
+            sfx('deny');
+            return;
+          }
+          if (s.kind === 'ammo' && !pl.giveAmmo(false)) {
+            this.toast('Ammo is already full', '#cfe08a');
+            sfx('deny');
+            return;
+          }
+          pl.scrap -= price;
+          sfx('buy');
+          if (s.kind === 'heart') pl.hp = Math.min(pl.maxHp, pl.hp + 2);
+          if (s.kind === 'key') pl.keys++;
+          if (s.kind === 'emp') pl.emps++;
+          if (s.kind === 'loot') this.grant({ id: s.id });
+          this.fx.sparks(x, y - 16, 0xffe08a, 10);
+          icon.destroy();
+          tag.destroy();
+          this.removeInteract(it);
+          this.shopTags.splice(this.shopTags.indexOf(entry), 1);
+          if (this.keeper)
+            this.keeperSay(
+              ['"Pleasure."', '"Good pick."', '"No refunds."', '"Mind the boss."'][Math.floor(Math.random() * 4)],
+            );
+        },
+      });
+    }
+    // prices you cannot pay yet are shown in red
+    this.time.addEvent({
+      delay: 200,
+      loop: true,
+      callback: () => {
+        const sc = this.player.scrap;
+        for (const t of this.shopTags) {
+          const c = t.cost();
+          if (c !== t.shown) {
+            t.shown = c;
+            t.tag.setText(String(c));
+          }
+          t.tag.setColor(sc >= c ? '#ffc93c' : '#e0566a');
+        }
+      },
+    });
+
+    // two work stations: upgrade the gun in your hand, or sell it
+    const station = (col: number, frame: string, name: string, color: number, label: () => string, use: () => void) => {
+      const x = (r.mx + col + 0.5) * TILE,
+        y = (r.my + 4) * TILE + 10;
+      this.add
+        .image(x, y, 'atlas', 'pedestal')
+        .setOrigin(0.5, 0.9)
+        .setDepth(y - 2);
+      this.add
+        .image(x, y - 12, 'glow')
+        .setBlendMode('ADD')
+        .setTint(color)
+        .setScale(0.8)
+        .setAlpha(0.3)
+        .setDepth(y - 1);
+      this.add.image(x, y - 16, 'atlas', frame).setDepth(y + 1);
+      ptext(this, Math.round(x), Math.round(y + 3), name, { px: 1, color: '#' + color.toString(16).padStart(6, '0') })
+        .setOrigin(0.5, 0)
+        .setDepth(y + 1);
+      this.addInteract({ x, y: y - 8, r: 22, color: '#' + color.toString(16).padStart(6, '0'), label, use });
+    };
+    const disc = () => (this.player.items.includes('coupon') ? 0.75 : 1) * (this.is('sale') ? 0.7 : 1);
+    const upCost = (g: GunSlot) => Math.round((28 + 22 * (g.lvl || 0)) * up * disc());
+    station(
+      -6,
+      'it_toolbelt',
+      'UPGRADE',
+      0x7ef4ff,
+      () => {
+        const g = this.player.gun,
+          lv = g.lvl || 0;
+        return lv >= 3
+          ? GUNS[g.id].name + ' is fully upgraded'
+          : 'Upgrade ' + GUNS[g.id].name + ' to +' + (lv + 1) + '  (' + upCost(g) + ' scrap)';
+      },
+      () => {
+        const pl = this.player,
+          g = pl.gun,
+          lv = g.lvl || 0,
+          c = upCost(g);
+        if (lv >= 3) {
+          this.toast('That gun is fully upgraded. Switch to another one.');
+          sfx('deny');
+          return;
+        }
+        if (pl.scrap < c) {
+          this.toast('Not enough scrap. You need ' + (c - pl.scrap) + ' more.', '#f5b680');
+          sfx('deny');
+          return;
+        }
+        pl.scrap -= c;
+        g.lvl = lv + 1;
+        sfx('perfect');
+        this.fx.ring(pl.x, pl.y - 7, 3, 0x7ef4ff, 320);
+        this.fx.sparks(pl.x, pl.y - 7, 0x7ef4ff, 14);
+        this.banner(
+          GUNS[g.id].name + ' +' + g.lvl,
+          'Upgraded. It now hits ' + 25 * g.lvl + '% harder.',
+          '#7ef4ff',
+          'gun_' + g.id,
+        );
+      },
+    );
+    const sellValue = (g: GunSlot) =>
+      ((({ common: 8, rare: 14, epic: 24, legendary: 45 }) as ByRarity)[GUNS[g.id].rarity] || 0) + 8 * (g.lvl || 0);
+    station(
+      6,
+      'scrap_ic',
+      'SELL',
+      0xffc93c,
+      () => {
+        const g = this.player.gun;
+        return g.id === 'sparkplug'
+          ? 'The Sparkplug cannot be sold'
+          : 'Sell ' + GUNS[g.id].name + '  (+' + sellValue(g) + ' scrap)';
+      },
+      () => {
+        const pl = this.player,
+          g = pl.gun;
+        if (g.id === 'sparkplug' || g.out) {
+          this.toast('You cannot sell that one. Switch to the gun you want to sell.');
+          sfx('deny');
+          return;
+        }
+        const v = sellValue(g),
+          name = GUNS[g.id].name;
+        pl.removeGun(pl.cur);
+        pl.scrap += v;
+        sfx('buy');
+        this.toast('Sold ' + name + ' for ' + v + ' scrap', '#ffc93c');
+        if (this.keeper) this.keeperSay('"I will find it a good home."');
+      },
+    );
+
+    // the shopkeeper stands by the back wall
+    const kx = (r.mx + 6 + 0.5) * TILE,
+      ky = r.y * TILE + 24;
+    this.add.image(kx, ky, 'atlas', 'shadow').setDepth(D.SHADOW).setScale(1.2, 1);
+    const k = this.add.image(kx, ky, 'atlas', 'keeper0').setOrigin(0.5, 0.97).setDepth(ky);
+    this.keeper = { x: kx, y: ky, spr: k, line: 0 };
+    this.time.addEvent({
+      delay: 2600,
+      loop: true,
+      callback: () => {
+        k.setFrame('keeper1');
+        this.time.delayedCall(140, () => k.setFrame('keeper0'));
+      },
+    });
+    ptext(this, Math.round(kx), Math.round(ky - 26), 'TALLY', { px: 1, color: '#ffd866' })
+      .setOrigin(0.5)
+      .setDepth(D.OVER);
+    const lines = [
+      '"Scrap is money down here. Break things. Bring it to me."',
+      '"Every level has two chest rooms. Locked chests want a key."',
+      '"Out of keys? I always stock two."',
+      '"Guns up top, supplies below. Red price means you are short."',
+      '"The slot machine? Not mine. It just lives here."',
+    ];
+    this.addInteract({
+      x: kx,
+      y: ky - 8,
+      r: 20,
+      color: '#ffd866',
+      label: () => 'Talk to Tally',
+      use: () => {
+        this.keeperSay(lines[this.keeper!.line++ % lines.length]);
+        sfx('tick');
+      },
+    });
+    this.setupSlot((r.mx - 6 + 0.5) * TILE, r.y * TILE + 14);
+  }
+
+  keeperSay(str: string) {
+    const k = this.keeper;
+    if (!k) return;
+    this.toast('Tally: ' + str, '#ffd866');
+    this.tweens.add({ targets: k.spr, y: k.y - 3, duration: 90, yoyo: true });
+  }
+
+  // ---------- slot machine ----------
+  setupSlot(x: number, y: number) {
+    const m = { x, y, cost: 10, busy: false } as SlotMachine;
+    m.spr = this.add.image(x, y, 'atlas', 'slot0').setOrigin(0.5, 0.95).setDepth(y);
+    this.add
+      .image(x, y - 14, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0xffc93c)
+      .setScale(1.6)
+      .setAlpha(0.22)
+      .setDepth(D.POOL);
+    this.time.addEvent({
+      delay: 380,
+      loop: true,
+      callback: () => {
+        m.f = !m.f;
+        m.spr.setFrame(m.f ? 'slot1' : 'slot0');
+      },
+    });
+    ptext(this, Math.round(x), Math.round(y - 40), 'LUCKY LATHE', { px: 1, color: '#ffd866' })
+      .setOrigin(0.5)
+      .setDepth(D.OVER);
+    this.addInteract({
+      x,
+      y: y + 4,
+      r: 26,
+      color: '#ffd866',
+      label: () => (m.busy ? 'Spinning…' : 'Spin the Lucky Lathe  (' + this.slotCost(m) + ' scrap)'),
+      use: () => this.spinSlot(m),
+    });
+    this.slot = m;
+  }
+  rollSlot(): SlotResult {
+    const lucky = this.player.lucky,
+      q = Math.random();
+    const pick = (w: Record<string, number>) => {
+      let t = 0;
+      for (const k in w) t += w[k];
+      let r = Math.random() * t;
+      for (const k in w) {
+        if ((r -= w[k]) < 0) return k;
+      }
+      return 'coin';
+    };
+    const pT = lucky ? 0.2 : 0.14,
+      pP = lucky ? 0.42 : 0.36;
+    if (q < pT) {
+      const s = pick({ coin: 30, heart: 18, key: 14, ammo: 12, chest: 16, seven: 4, skull: 6 });
+      return { kind: 'triple', sym: s, reels: [s, s, s] };
+    }
+    if (q < pT + pP) {
+      const s = pick({ coin: 32, heart: 18, key: 14, ammo: 14, chest: 10, seven: 3, skull: 9 });
+      const others = SYMBOLS.filter((k) => k !== s),
+        o = others[Math.floor(Math.random() * others.length)];
+      const z = Math.random();
+      return { kind: 'pair', sym: s, reels: z < 0.6 ? [s, s, o] : z < 0.8 ? [s, o, s] : [o, s, s] };
+    }
+    const sh = SYMBOLS.slice().sort(() => Math.random() - 0.5);
+    return { kind: 'none', sym: null, reels: [sh[0], sh[1], sh[2]] };
+  }
+  slotCost(m: SlotMachine) {
+    return this.player.combos.has('rigged') ? Math.ceil(m.cost / 2) : m.cost;
+  }
+  spinSlot(m: SlotMachine) {
+    const pl = this.player;
+    if (m.busy) return;
+    if (pl.scrap < this.slotCost(m)) {
+      this.toast('Not enough scrap', '#f5b680');
+      sfx('deny');
+      return;
+    }
+    pl.scrap -= this.slotCost(m);
+    m.cost = Math.min(40, m.cost + 3);
+    m.busy = true;
+    pl.stats.spins++;
+    sfx('buy');
+    const res = this.rollSlot();
+    const finish = () => {
+      m.busy = false;
+      if (!this.over) this.slotPayout(m, res);
+    };
+    const u = this.ui;
+    if (u) u.slotSpin(res, finish);
+    else finish();
+  }
+  slotPayout(m: SlotMachine, res: SlotResult) {
+    const pl = this.player,
+      x = m.x,
+      y = m.y + 14,
+      triple = res.kind === 'triple';
+    const coins = (n: number, val: number) => {
+      for (let i = 0; i < n; i++) this.spawnPickup('scrap', x, y, val);
+    };
+    const chestAt = (rar: RarityId) => {
+      const k = this.chestSpots++ % 4,
+        cx = x + 34 + k * 26;
+      const p = this.freeSpotNear(cx, y + 26);
+      this.spawnChest(p.x, p.y, rar, true);
+    };
+    if (res.kind === 'none') {
+      sfx('lose');
+      this.toast('No luck this time');
+      return;
+    }
+    if (triple) {
+      sfx(res.sym === 'skull' ? 'lose' : 'jackpot');
+      this.fx.sparks(x, y - 20, 0xffd866, 30);
+      this.fx.ring(x, y - 16, 5, 0xffd866, 500);
+    } else sfx(res.sym === 'skull' ? 'lose' : 'win');
+    switch (res.sym) {
+      case 'coin':
+        coins(triple ? 25 : 7, 2);
+        this.toast(triple ? 'JACKPOT!  +50 scrap' : 'Pair of coins  +14 scrap', '#ffd866');
+        break;
+      case 'heart':
+        pl.hp = triple ? pl.maxHp : Math.min(pl.maxHp, pl.hp + 2);
+        sfx('heart');
+        this.toast(triple ? 'Three hearts!  Fully repaired' : 'Pair of hearts  +1 heart', '#f39678');
+        break;
+      case 'key':
+        pl.keys += triple ? 3 : 1;
+        sfx('key');
+        this.toast(triple ? 'Three keys!  +3 keys' : 'Pair of keys  +1 key', '#ffd866');
+        break;
+      case 'ammo':
+        if (!pl.giveAmmo(triple)) coins(4, 2);
+        sfx('ammo');
+        this.toast(triple ? 'Three ammo!  All guns refilled' : 'Pair of ammo  Gun refilled', '#cfe08a');
+        break;
+      case 'chest':
+        chestAt(triple ? 'epic' : Math.random() < 0.6 ? 'common' : 'rare');
+        this.toast(triple ? 'Three chests!  A Royal Chest appears' : 'Pair of chests  A free chest appears', '#cb8dff');
+        break;
+      case 'seven':
+        if (triple) {
+          chestAt('legendary');
+          coins(26, 3);
+          this.banner('7 7 7', 'A Prism Chest and a pile of scrap!', '#ffd866');
+          this.fx.shake(300, 0.01);
+        } else {
+          coins(10, 3);
+          pl.keys++;
+          this.toast('Pair of sevens  +30 scrap and a key', '#ffd866');
+        }
+        break;
+      case 'skull':
+        if (triple) {
+          if (pl.hp > 1) {
+            pl.hp -= 1;
+            pl.invT = 1;
+          }
+          this.fx.shake(250, 0.012);
+          const u = this.ui;
+          if (u) u.hurtFlash();
+          sfx('hurt');
+          this.toast('Three skulls!  The house bites back', '#ff7aa8');
+        } else this.toast('Pair of skulls  Nothing', '#ff7aa8');
+        break;
+    }
+  }
+
+  // ---------- exit ----------
+  spawnHatch(x: number, y: number) {
+    const spr = this.add.image(x, y - 4, 'atlas', 'hatch_c').setDepth(D.DECAL + 1);
+    this.time.delayedCall(700, () => {
+      spr.setFrame('hatch_o');
+      sfx('open');
+      this.fx.ring(x, y - 4, 3, 0x7ef4ff, 400);
+    });
+    const g = this.add
+      .image(x, y - 4, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0x7ef4ff)
+      .setScale(1.8)
+      .setAlpha(0.3)
+      .setDepth(D.POOL);
+    this.tweens.add({ targets: g, alpha: 0.15, duration: 700, yoyo: true, repeat: -1 });
+    const last = this.floor >= STORY.goal; // the fifth level is the last: the hatch there leads out
+    this.addInteract({
+      x,
+      y: y - 4,
+      r: 24,
+      color: '#7ef4ff',
+      label: () => (last ? 'Leave through the front gate' : 'Ride the lift up to Level ' + (this.floor + 1)),
+      use: () => (last ? this.winRun() : this.descend()),
+    });
+  }
+  descend() {
+    if (this.leaving) return;
+    this.leaving = true;
+    sfx('ascend');
+    this.floor++;
+    this.saveBest();
+    this.floor--;
+    const carry: Carry = this.player.save();
+    carry.bossOrder = this.bossOrder;
+    this.cameras.main.fadeOut(450, 10, 13, 20);
+    this.time.delayedCall(480, () => this.scene.restart({ floor: this.floor + 1, carry }));
+  }
+
+  // ------------------------------------------------------------------ loop
+  override update(time: number, delta: number) {
+    const pl = this.player;
+    this.inp.update(pl.x, pl.y - 6);
+    if (this.hitstop > 0) {
+      this.hitstop -= delta;
+      if (this.inp.roll) pl.rollBuf = 0.2;
+      return;
+    }
+    let dt = Math.min(delta, 50) / 1000;
+    const steps = dt > 0.022 ? 2 : 1;
+    dt /= steps;
+    for (let s = 0; s < steps; s++) {
+      this.step(dt);
+      // one-shot inputs are only used once per frame
+      const i = this.inp;
+      i.roll = i.reload = i.use = i.emp = i.gadget = i.swapG = i.fireJust = false;
+      i.swap = 0;
+      i.select = -1;
+    }
+    this.updateCamera(delta / 1000);
+  }
+
+  step(dt: number) {
+    const pl = this.player;
+    this.laserG.clear();
+    this.orbPhase += 3.1 * dt;
+    if (!this.over && !this.leaving) pl.update(dt, this.inp);
+    if (this.activeRoom) {
+      this.flowT -= dt;
+      if (this.flowT <= 0) {
+        this.flowT = 0.2;
+        this.computeFlow(this.activeRoom);
+      }
+    }
+    const en = this.enemies;
+    if (this.slowT > 0) this.slowT -= dt;
+    if (this.jamT > 0) this.jamT -= dt;
+    const edt = this.slowT > 0 ? dt * 0.3 : dt; // Stopwatch gadget
+    for (let i = 0; i < en.length; i++)
+      if (!en[i].dead) {
+        updateEnemy(this, en[i], edt);
+        if (this.belts.length && !en[i].def.fly && en[i].live) this.beltPush(en[i], edt);
+      }
+    for (const b of this.belts) b.spr.tilePositionX -= b.vx * dt;
+    if (this.turrets.length) this.updateTurrets(dt);
+    if (this.player.items.includes('buddy')) this.updateBuddy(dt);
+    this.updatePets(dt);
+    for (let i = en.length - 1; i >= 0; i--)
+      if (en[i].dead) {
+        en[i] = en[en.length - 1];
+        en.pop();
+      }
+    this.bullets.update(dt);
+    if (this.zones.length) this.updateZones(dt);
+    this.updatePickups(dt);
+    if (!this.over && !this.leaving) {
+      this.updateRooms();
+      this.updateInteract();
+    }
+  }
+
+  updateCamera(dt: number) {
+    const pl = this.player,
+      inp = this.inp,
+      cam = this.cameras.main;
+    // The camera is locked to the player, so moving never lags. Only the look toward the pointer glides.
+    let ox = 0,
+      oy = 0;
+    if (!pl.dead) {
+      if (inp.usingPad) {
+        ox = Math.cos(inp.aimAngle) * 26;
+        oy = Math.sin(inp.aimAngle) * 18;
+      } else {
+        ox = clamp((inp.aimX - pl.x) * 0.2, -44, 44);
+        oy = clamp((inp.aimY - pl.y) * 0.2, -30, 30);
+      }
+    }
+    const k = 1 - Math.exp(-dt * 10);
+    this.offX = (this.offX || 0) + (ox - (this.offX || 0)) * k;
+    this.offY = (this.offY || 0) + (oy - (this.offY || 0)) * k;
+    this.camX = pl.x + this.offX;
+    this.camY = pl.y - 8 + this.offY;
+    const kd = Math.exp(-dt * 16);
+    this.camKX *= kd;
+    this.camKY *= kd; // recoil kick springs back
+    cam.centerOn(Math.round((this.camX + this.camKX) * 2) / 2, Math.round((this.camY + this.camKY) * 2) / 2);
+  }
+}

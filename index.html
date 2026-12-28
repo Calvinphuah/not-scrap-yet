@@ -1,90 +1,45 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Not Scrap Yet</title>
-<meta name="description" content="Not Scrap Yet is a free roguelike shooter that runs in the browser. Guide a small robot up through five levels of a recycling factory.">
-<meta name="theme-color" content="#0b0e16">
-<meta property="og:title" content="Not Scrap Yet">
-<meta property="og:description" content="A free browser roguelike shooter. Dodge-roll through bullets, find guns and combos, beat five bosses and escape the factory.">
-<meta property="og:type" content="website">
-<meta property="og:image" content="cover.png">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b0e16'/%3E%3Crect x='7' y='1' width='2' height='2' fill='%23ffd76a'/%3E%3Crect x='3' y='3' width='10' height='9' fill='%23f4ead2'/%3E%3Crect x='3' y='11' width='10' height='1' fill='%23cdbd9c'/%3E%3Crect x='4' y='6' width='8' height='4' fill='%23141926'/%3E%3Crect x='5' y='7' width='2' height='2' fill='%237ef4ff'/%3E%3Crect x='9' y='7' width='2' height='2' fill='%237ef4ff'/%3E%3Crect x='5' y='12' width='6' height='3' fill='%23d4824a'/%3E%3C/svg%3E">
-<meta name="claude:search" content="Not Scrap Yet (first called Scrapvault) is a top-down roguelike shooter that runs in the browser. You steer a small robot up through five levels of a recycling factory, dodge-roll through enemy bullets, open chests of four rarities, spin a slot machine for prizes, and collect guns that unlock combos. Pixel art in dark slate, teal and copper. A twin-stick bullet-hell dungeon crawler for keyboard and mouse or a gamepad, with keys you can change.">
-<script>
-// Keyboard: hear game keys before anything else on the page, and keep them from doing anything else.
-(function () {
-  var K = window.SVKeys = { down: {}, hit: {}, game: {}, grab: null, any: [] };
-  function norm(e) {
-    var c = e.code || '';
-    if (!c) { var k = e.key || ''; c = k.length === 1 ? (k === ' ' ? 'Space' : /[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : /[0-9]/.test(k) ? 'Digit' + k : k) : k; }
-    return c.replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, '$1');
-  }
-  window.addEventListener('keydown', function (e) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    var c = norm(e), i;
-    for (i = K.any.length - 1; i >= 0; i--) K.any[i](c);
-    if (K.grab) { var g = K.grab; K.grab = null; e.preventDefault(); e.stopImmediatePropagation(); g(c); return; }
-    if (!K.game[c]) return;
-    if (!K.down[c]) K.hit[c] = 1;
-    K.down[c] = 1;
-    e.preventDefault(); e.stopImmediatePropagation();
-  }, true);
-  window.addEventListener('keyup', function (e) {
-    var c = norm(e); delete K.down[c];
-    if (K.game[c]) { e.preventDefault(); e.stopImmediatePropagation(); }
-  }, true);
-  window.addEventListener('blur', function () { K.down = {}; });
-})();
-</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Tiny5&display=swap" rel="stylesheet">
-<style>
-  /* One visual world: a dark vault. Slate floor, verdigris walls, copper trim, hot pink for danger. */
-  :root {
-    --void: #0a0d14;
-    --slate: #2a3148;
-    --verdigris: #3d9a86;
-    --copper: #f5b680;
-    --danger: #ff4d8d;
-    --ink: #e9edf5;
-    --font-body: "Tiny5", monospace;
-    color-scheme: dark;
-  }
-  html, body { height: 100%; margin: 0; background: var(--void); color: var(--ink); overflow: hidden; }
-  body { font-family: var(--font-body); }
-  #game { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-  #game canvas { display: block; image-rendering: pixelated; outline: none; }
-  #fail { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; padding: 24px; text-align: center; font-size: 18px; line-height: 1.5; color: var(--copper); }
-  /* preload the pixel font so the canvas can read its glyphs */
-  .fontload { position: absolute; left: -999px; top: -999px; visibility: hidden; }
-  #keys { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; outline: none; pointer-events: none; font-size: 16px; }
-</style>
-</head>
-<body>
-<div id="game"></div>
-<!-- Keyboard focus sits in this hidden text box. Browser add-ons with one-key shortcuts (D to scroll, R to reload)
-     leave keys alone while a text box has focus, so the keys reach the game. -->
-<textarea id="keys" aria-label="Game keyboard input" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
-<script>
-(function () {
-  var ta = document.getElementById('keys'), touch = false;
-  function grab() { if (touch) return; try { window.focus(); ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
-  window.addEventListener('pointerdown', function (e) { touch = e.pointerType === 'touch'; if (touch) ta.blur(); });
-  window.addEventListener('pointerup', grab);
-  window.addEventListener('focus', grab);
-  ta.addEventListener('blur', function () { setTimeout(function () { if (document.hasFocus()) grab(); }, 0); });
-  ta.addEventListener('input', function () { ta.value = ''; });
-  grab();
-})();
-</script>
-<div id="fail">Not Scrap Yet could not load its game engine. Check your connection, then reload the page.</div>
-<span class="fontload" style="font-family: 'Tiny5'">.</span>
-<!-- the integrity hash makes the browser refuse the engine file if it is ever changed on the CDN -->
-<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js" integrity="sha384-AvQiDMZAVLda3VtAoU5MCfBz8pzXhteb2CiUJeKBmPlWzpXj1uJ96Km11+YuFNu/" crossorigin="anonymous"></script>
-<script>if (!window.Phaser) document.getElementById('fail').style.display = 'flex';</script>
-<script type="module" src="src/main.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Not Scrap Yet</title>
+    <meta
+      name="description"
+      content="Not Scrap Yet is a free roguelike shooter that runs in the browser. Guide a small robot up through five levels of a recycling factory."
+    />
+    <meta name="theme-color" content="#0b0e16" />
+    <meta property="og:title" content="Not Scrap Yet" />
+    <meta
+      property="og:description"
+      content="A free browser roguelike shooter. Dodge-roll through bullets, find guns and combos, beat five bosses and escape the factory."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./cover.png" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b0e16'/%3E%3Crect x='7' y='1' width='2' height='2' fill='%23ffd76a'/%3E%3Crect x='3' y='3' width='10' height='9' fill='%23f4ead2'/%3E%3Crect x='3' y='11' width='10' height='1' fill='%23cdbd9c'/%3E%3Crect x='4' y='6' width='8' height='4' fill='%23141926'/%3E%3Crect x='5' y='7' width='2' height='2' fill='%237ef4ff'/%3E%3Crect x='9' y='7' width='2' height='2' fill='%237ef4ff'/%3E%3Crect x='5' y='12' width='6' height='3' fill='%23d4824a'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="claude:search"
+      content="Not Scrap Yet (first called Scrapvault) is a top-down roguelike shooter that runs in the browser. You steer a small robot up through five levels of a recycling factory, dodge-roll through enemy bullets, open chests of four rarities, spin a slot machine for prizes, and collect guns that unlock combos. Pixel art in dark slate, teal and copper. A twin-stick bullet-hell dungeon crawler for keyboard and mouse or a gamepad, with keys you can change."
+    />
+  </head>
+  <body>
+    <div id="game"></div>
+    <!-- Keyboard focus sits in this hidden text box (see src/focus.ts). -->
+    <textarea
+      id="keys"
+      aria-label="Game keyboard input"
+      inputmode="none"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      tabindex="-1"
+    ></textarea>
+    <!-- preloads the pixel font so the canvas can read its glyphs -->
+    <span class="fontload">.</span>
+    <noscript><p class="noscript">Not Scrap Yet needs JavaScript to run.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

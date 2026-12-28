@@ -1,3 +1,8 @@
+import '@fontsource/tiny5/latin-400.css';
+import './style.css';
+import './keyboard.js'; // first, so the key listener is in place before anything else
+import './focus.js';
+import Phaser from 'phaser';
 import { VIEW_W, VIEW_H } from './data.js';
 import { BootScene, TitleScene } from './scenes.js';
 import { GameScene } from './game.js';
@@ -29,4 +34,10 @@ onAnyKey(initAudio);
 // key presses last one frame
 game.events.on('poststep', endFrame);
 // click the game so the keyboard goes to it
-window.addEventListener('pointerdown', () => { try { window.focus(); } catch (e) { /* ignore */ } });
+window.addEventListener('pointerdown', () => {
+  try {
+    window.focus();
+  } catch {
+    /* focus can be refused inside some frames: the game still works */
+  }
+});
