@@ -35,6 +35,7 @@ import {
   setShake,
 } from './keys.js';
 import { ptext, panel, logoTexture } from './ptext.js';
+import { playEscape } from './escape.js';
 import type { PText, PTextOptions } from './ptext.js';
 import type { Action } from './keys.js';
 import type { Room, RoomType, SlotResult } from './types.js';
@@ -104,6 +105,7 @@ interface HudCache {
   bossName?: string;
   mini?: number;
   floor?: number;
+  goal?: string;
 }
 
 const INK = '#e9edf5',
@@ -194,6 +196,8 @@ export class UIScene extends Phaser.Scene {
   mapOn!: boolean;
   overReady!: boolean;
   overOn!: boolean;
+  /** skips the escape scene while it plays */
+  skipEscape!: (() => void) | null;
   muteT!: PText;
   fpsT!: PText;
   curCursor!: string;
@@ -235,6 +239,14 @@ export class UIScene extends Phaser.Scene {
   gunIcon!: Image;
   gunG!: Graphics;
   levelT!: PText;
+  /** what to do next, under the small map */
+  goalT!: PText;
+  /** the thing the inventory is showing, and the button that drops it */
+  invCur!: InvSlot | null;
+  dropBtn!: Rect;
+  dropG!: Phaser.GameObjects.Graphics;
+  dropT!: PText;
+  dropHint!: PText;
   mini!: Graphics;
   gadIcon!: Image;
   gadG!: Graphics;
@@ -290,6 +302,7 @@ export class UIScene extends Phaser.Scene {
     // minimap
     this.mini = this.add.graphics();
     this.levelT = this.txt(W - 16, 0, '', { color: COPPER }).setOrigin(1, 0);
+    this.goalT = this.txt(W - 16, 0, '', { color: '#7ef4ff' }).setOrigin(1, 0);
 
     // gun panel
     this.gunG = this.add.graphics();
@@ -385,6 +398,10 @@ export class UIScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       initAudio();
+      if (this.skipEscape) {
+        this.skipEscape();
+        return;
+      }
       if (this.overOn) {
         if (this.overReady) this.g.restartRun();
         return;
@@ -416,12 +433,17 @@ export class UIScene extends Phaser.Scene {
         sfx('tick');
         return;
       }
+      if (this.paused && this.invCur && this.invCur.id && inside(this.dropBtn)) {
+        this.dropSelected();
+        return;
+      }
       if (!p.wasTouch || this.g.over || this.g.leaving) return;
       if (this.paused) this.setPaused(false);
       else if (Math.hypot(p.x - this.pauseBtn.x, p.y - this.pauseBtn.y) < this.pauseBtn.r + 10) this.setPaused(true);
     });
     this.paused = false;
     this.overOn = false;
+    this.skipEscape = null;
     this.overReady = false;
     this.mapOn = false;
     this.mapCells = [];
@@ -716,6 +738,31 @@ export class UIScene extends Phaser.Scene {
     for (let i = 0; i < 6; i++)
       this.dCombo.push({ a: T(DX, 0, ''), b: T(DX + 14, 0, '', { wrap: 270, color: '#bdf6ff' }) });
     this.ctrlLine = T(32, H - 36, '', { color: DIM });
+    // drop the gun, item or gadget you are pointing at
+    this.dropBtn = { x: DX, y: 442, w: 96, h: 26 };
+    this.dropG = this.add.graphics();
+    c.add(this.dropG);
+    panel(this.dropG, this.dropBtn.x, this.dropBtn.y, this.dropBtn.w, this.dropBtn.h, {
+      alpha: 1,
+      fill: 0x2a1820,
+      border: 0xff7aa8,
+    });
+    this.dropT = T(DX + 48, 455, 'DROP', { color: '#ff7aa8' }).setOrigin(0.5);
+    this.dropHint = T(DX + 108, 455, 'Leaves it on the floor', { color: DIM }).setOrigin(0, 0.5);
+    this.invCur = null;
+  }
+  /** Drops what the inventory is showing next to the player. */
+  dropSelected() {
+    const sl = this.invCur;
+    if (!sl || !sl.id) return;
+    const why = this.g.dropFromBag(sl.id);
+    if (why) {
+      sfx('deny');
+      this.dropHint.setText(why).setColor('#ff7aa8');
+      return;
+    }
+    sfx('swap');
+    this.refreshPause();
   }
   refreshPause() {
     const pl = this.g.player,
@@ -799,6 +846,11 @@ export class UIScene extends Phaser.Scene {
   showDetail(sl: InvSlot | undefined) {
     if (!sl || sl.key === this.invSel) return;
     this.invSel = sl.key;
+    this.invCur = sl;
+    const canDrop = !!sl.id;
+    this.dropG.setVisible(canDrop);
+    this.dropT.setVisible(canDrop);
+    this.dropHint.setVisible(canDrop).setText('Leaves it on the floor').setColor(DIM);
     const pl = this.g.player;
     let list: string[] = [],
       y = 0;
@@ -1246,6 +1298,19 @@ export class UIScene extends Phaser.Scene {
     c.add(this.overHint);
     this.overC = c;
   }
+  /** The win: the robot runs out of the gate, then the end screen comes up. */
+  showEscape() {
+    if (this.paused) this.setPaused(false);
+    const have = this.g.player.items;
+    this.skipEscape = playEscape(this, {
+      unit: this.g.unit,
+      pets: ['pup', 'chomper', 'liddrone', 'magpie'].filter((id) => have.includes(id)),
+      done: () => {
+        this.skipEscape = null;
+        this.showGameOver(true);
+      },
+    });
+  }
   showGameOver(win: boolean) {
     const pl = this.g.player,
       s = pl.stats;
@@ -1261,7 +1326,7 @@ export class UIScene extends Phaser.Scene {
     this.overLogo.setTexture(win ? 'logo_win' : 'logo_over');
     this.overLine.setText(
       win
-        ? u(this.g.unit) + ' beat the Warden and walked out.  The Spark is free.'
+        ? u(this.g.unit) + ' beat the Warden and walked out the front gate.'
         : u(this.g.unit) + ' goes back in the furnace.  ' + u(this.g.unit + 1) + ' is on the belt.',
     );
     this.overHint.setText(win ? 'CLICK OR PRESS ENTER TO PLAY AGAIN' : 'CLICK OR PRESS ENTER TO TRY AGAIN');
@@ -1301,7 +1366,9 @@ export class UIScene extends Phaser.Scene {
 
     if (hit('full')) toggleFull(() => this.toast('Full screen is blocked in this view'));
     this.muteT.setText(isMuted() ? 'Sound is off (see Settings)' : '');
-    if (this.overOn) {
+    if (this.skipEscape) {
+      if (hitCode('Enter') || hitCode('Escape')) this.skipEscape();
+    } else if (this.overOn) {
       if (this.overReady && (hit('reload') || hitCode('Enter'))) g.restartRun();
     } else if (this.mapOn) {
       if (hit('map') || hit('pause') || hit('inv')) this.setMap(false);
@@ -1661,6 +1728,7 @@ export class UIScene extends Phaser.Scene {
         oy = 16 + 8;
       panel(mg, ox - 8, oy - 8, L.GW * cw + 16, L.GH * ch + 16, { alpha: 0.6, border: 0x2b3245 });
       this.levelT.setPosition(W - 16, oy + L.GH * ch + 14);
+      this.goalT.setPosition(W - 16, oy + L.GH * ch + 30);
       for (const r of L.rooms) {
         if (!r.seen) continue;
         const x = ox + r.cx * cw,
@@ -1711,6 +1779,11 @@ export class UIScene extends Phaser.Scene {
     if (c.floor !== g.floor) {
       c.floor = g.floor;
       this.levelT.setText('UNIT ' + String(g.unit).padStart(2, '0') + '  ·  LEVEL ' + g.floor + ' / 5');
+    }
+    const goal = g.goalText();
+    if (c.goal !== goal) {
+      c.goal = goal;
+      this.goalT.setText(goal ? 'GOAL:  ' + goal : '');
     }
 
     // first-room hints

@@ -61,7 +61,7 @@ import type {
 } from './types.js';
 
 /** What goes from one level to the next: the player's things, and the order of the bosses for this run. */
-type Carry = PlayerCarry & { bossOrder?: string[] };
+type Carry = PlayerCarry & { bossOrder?: string[]; shopSeen?: string[] };
 
 /** What a Game scene is started with. */
 interface GameData {
@@ -96,6 +96,8 @@ interface SlotMachine {
   y: number;
   cost: number;
   busy: boolean;
+  /** spins in a row that paid nothing */
+  dry: number;
   spr: Image;
   f?: boolean;
 }
@@ -153,6 +155,13 @@ export class GameScene extends Phaser.Scene {
   orbPhase!: number;
   batteryUsed!: boolean;
   bossHurt!: boolean;
+  /** the lift has power and can be ridden */
+  liftReady!: boolean;
+  bossSigns!: Phaser.GameObjects.Image[];
+  /** guns and items shops have shown this run, so the next shop shows new ones */
+  shopSeen!: string[];
+  /** the gun and item shelves of this level's shop */
+  shelves!: { item: ShopItem; swap: () => void }[];
   shopTags!: { tag: PText; cost: () => number; shown: number }[];
   keeper!: Keeper | null;
   camKY!: number;
@@ -199,6 +208,8 @@ export class GameScene extends Phaser.Scene {
     this.floor = (data && data.floor) || 1;
     this.carry = (data && data.carry) || null;
     this.bossOrder = (this.carry && this.carry.bossOrder) || newBossOrder();
+    this.shopSeen = (this.carry && this.carry.shopSeen) || [];
+    this.shelves = [];
     this.forceShift = (data && data.shift) || null;
   }
 
@@ -243,6 +254,7 @@ export class GameScene extends Phaser.Scene {
     this.lidLeft = 0;
     this.masterUsed = false;
     this.buddy = null;
+    this.liftReady = false;
     this.pets = {};
     // every rebuild gets the next unit number
     let unit = 1;
@@ -306,6 +318,13 @@ export class GameScene extends Phaser.Scene {
     this.camY = this.player.y - 8;
     cam.centerOn(this.camX, this.camY);
     cam.fadeIn(350, 10, 13, 20);
+
+    // you arrive on the lift you rode up (level 1 starts in the pit, with no lift)
+    if (this.floor > 1) {
+      const pl = this.player;
+      this.add.image(pl.x, pl.y - 4, 'atlas', 'lift_off').setDepth(D.DECAL + 1);
+      this.fx.dustAt(pl.x, pl.y + 12, 4);
+    }
 
     this.scene.stop('UI');
     this.scene.launch('UI', { game: this });
@@ -721,13 +740,14 @@ export class GameScene extends Phaser.Scene {
   }
   // ---- gadgets
   // a gadget pushed out of your hands lies on the floor, so you can take it back
-  dropGadget(id: string, x: number, y: number) {
+  /** Leaves a gun, item or gadget on the floor near a spot. `take` runs when the player picks it back up. */
+  dropOnFloor(id: string, x: number, y: number, take: () => void) {
     const p = this.freeSpotNear(x + 18, y);
     const icon = this.add.image(p.x, p.y - 6, 'atlas', itemIcon(id)).setDepth(p.y);
     const glow = this.add
       .image(p.x, p.y - 6, 'glow')
       .setBlendMode('ADD')
-      .setTint(0xffd76a)
+      .setTint(RARITY[itemRarity(id)].color)
       .setScale(1.1)
       .setAlpha(0.35)
       .setDepth(D.POOL);
@@ -735,16 +755,47 @@ export class GameScene extends Phaser.Scene {
       x: p.x,
       y: p.y - 4,
       r: 18,
-      color: '#ffd76a',
+      color: RARITY[itemRarity(id)].css,
       label: () => 'Take ' + itemName(id),
       use: () => {
         icon.destroy();
         glow.destroy();
         this.removeInteract(it);
-        this.player.addItem(id);
+        take();
         sfx('get');
       },
     });
+  }
+  dropGadget(id: string, x: number, y: number) {
+    this.dropOnFloor(id, x, y, () => this.player.addItem(id));
+  }
+  /** Drops a gun, item or gadget from the bag next to the player. Returns why it cannot be dropped, or null. */
+  dropFromBag(id: string): string | null {
+    const pl = this.player;
+    if (GUNS[id]) {
+      const i = pl.guns.findIndex((g) => g.id === id);
+      const why = pl.gunDropBlock(i);
+      if (why) return why;
+      const slot = pl.dropGun(i)!;
+      this.dropOnFloor(id, pl.x, pl.y, () => pl.takeGun(slot));
+      return null;
+    }
+    if (!pl.removeItem(id)) return 'Nothing to drop';
+    this.dropOnFloor(id, pl.x, pl.y, () => pl.addItem(id));
+    return null;
+  }
+  /** An item left the bag: tidy up anything it had standing in the level. */
+  onItemGone(id: string) {
+    const pet = this.pets[id];
+    if (pet) {
+      pet.spr.destroy();
+      if (pet.sh) pet.sh.destroy();
+      delete this.pets[id];
+    }
+    if (id === 'buddy' && this.buddy) {
+      this.buddy.spr.destroy();
+      this.buddy = null;
+    }
   }
   gadgetHint(old: string | null) {
     if (old) return; // you already know how gadgets work
@@ -910,6 +961,23 @@ export class GameScene extends Phaser.Scene {
           ease: 'Sine.easeInOut',
         });
       }
+
+    // the boss door is marked, so you can tell it apart before you walk through it
+    this.bossSigns = [];
+    for (const r of rooms) {
+      if (r.type !== 'boss') continue;
+      for (const d of r.doors) {
+        const cx = (d.tiles.reduce((a, t) => a + t.x, 0) / d.tiles.length + 0.5) * TILE,
+          cy = (d.tiles.reduce((a, t) => a + t.y, 0) / d.tiles.length + 0.5) * TILE;
+        const glow = this.add.image(cx, cy, 'glow').setBlendMode('ADD').setTint(0xff4d8d).setScale(2.2).setAlpha(0.3);
+        const skull = this.add.image(cx, cy - 2, 'atlas', 'sym_skull');
+        glow.setDepth(D.POOL);
+        skull.setDepth(D.OVER);
+        this.tweens.add({ targets: glow, alpha: 0.14, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        this.tweens.add({ targets: skull, y: cy - 5, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        this.bossSigns.push(glow, skull);
+      }
+    }
 
     // gates (hidden until a room locks)
     for (const r of rooms) {
@@ -1990,12 +2058,14 @@ export class GameScene extends Phaser.Scene {
     if (this.over || this.leaving) return;
     this.over = true;
     setIntensity(0);
-    sfx('win');
+    sfx('ascend');
     this.saveBest();
+    this.player.lockT = 99;
+    this.player.invT = 99;
     this.cameras.main.flash(500, 255, 240, 220);
     this.time.delayedCall(700, () => {
       const u = this.ui;
-      if (u) u.showGameOver(true);
+      if (u) u.showEscape();
     });
   }
 
@@ -2168,6 +2238,20 @@ export class GameScene extends Phaser.Scene {
       this.curRoom = r;
       r.seen = true;
       r.visited = true;
+      // one door away from the boss: say so, and put the boss room on the map, so there is time to get ready
+      const next = r.links.map((id) => this.level.rooms[id]).find((o) => o.type === 'boss' && o.state === 'fresh');
+      if (next && !next.known) {
+        next.known = true;
+        next.seen = true;
+        const low = this.player.hp < this.player.maxHp;
+        this.banner(
+          'BOSS NEXT DOOR',
+          'It is the door with the skull.  ' +
+            (low ? 'Heal up and spend your scrap first.' : 'Spend your scrap first.'),
+          '#ff7aa8',
+          'sym_skull',
+        );
+      }
       if (r.type === 'shop' && !r.greeted) {
         r.greeted = true;
         this.keeperSay('"Scrap in, goods out. No refunds."');
@@ -2222,6 +2306,8 @@ export class GameScene extends Phaser.Scene {
     this.fx.shake(120, 0.004);
     this.computeFlow(r);
     if (r.type === 'boss') {
+      for (const sign of this.bossSigns) sign.destroy();
+      this.bossSigns = [];
       setIntensity(2);
       const e = spawnEnemy(this, bossFor(this.floor, this.bossOrder), (r.mx + 0.5) * TILE, (r.my + 0.5) * TILE - 8);
       this.boss = e;
@@ -2338,7 +2424,7 @@ export class GameScene extends Phaser.Scene {
     if (r.type === 'boss') {
       this.boss = null;
       for (let i = 0; i < 3; i++) this.spawnPickup('heart', spot.x, spot.y);
-      this.spawnChest(spot.x - 44, spot.y, this.chestRoll('boss'), true);
+      this.spawnChest(spot.x - 52, spot.y, this.chestRoll('boss'), true);
       if (!this.bossHurt) {
         pl.maxHp += 2;
         pl.hp = Math.min(pl.maxHp, pl.hp + 2);
@@ -2347,7 +2433,7 @@ export class GameScene extends Phaser.Scene {
           this.banner('FLAWLESS', 'Not a scratch. +1 heart container.', '#9af0c8', 'h_full');
         });
       }
-      this.spawnHatch(spot.x + 44, spot.y);
+      this.spawnLift(spot.x + 60, spot.y);
       return;
     }
     this.toast('ROOM CLEAR', '#9af0c8');
@@ -2528,7 +2614,13 @@ export class GameScene extends Phaser.Scene {
     // A chest only ever gives a prize of its own rarity, and a gun chest gives a gun if there is one left.
     // If you own everything of that rarity, it pays coins instead.
     const first = kind === 'gun' ? guns : kind === 'item' ? items : guns.concat(items);
-    const pool = first.length ? first : guns.concat(items);
+    // not what this level's shop is selling, if there is anything else
+    const selling = this.shelves.map((sh) => sh.item.id);
+    const unsold = (list: string[]) => {
+      const rest = list.filter((id) => !selling.includes(id));
+      return rest.length ? rest : list;
+    };
+    const pool = unsold(first.length ? first : guns.concat(items));
     if (pool.length) return { id: this.pickFresh(pool) };
     return { scrap: ({ common: 25, rare: 40, epic: 60, legendary: 90 } as ByRarity)[rarity] || 40 };
   }
@@ -2665,22 +2757,45 @@ export class GameScene extends Phaser.Scene {
       src = kind === 'gun' ? GUNS : ITEMS;
     const q = this.rng(),
       want = q < 0.42 ? 0 : q < 0.8 ? 1 : q < 0.985 ? 2 : 3;
-    for (const i of [want, want - 1, want + 1, want - 2, want + 2, want - 3, want + 3]) {
-      if (i < 0 || i > 3) continue;
-      const pool = Object.keys(src).filter(
-        (id) => src[id].rarity === RARITY_ORDER[i] && !pl.has(id) && !taken.includes(id),
-      );
-      if (pool.length) {
-        const id = pool[Math.floor(this.rng() * pool.length)];
-        taken.push(id);
-        return id;
+    // Never something you own or that is already on a shelf. Things an earlier shop showed this run come last,
+    // so each shop has new goods for as long as there are any.
+    for (const fresh of [true, false])
+      for (const i of [want, want - 1, want + 1, want - 2, want + 2, want - 3, want + 3]) {
+        if (i < 0 || i > 3) continue;
+        const pool = Object.keys(src).filter(
+          (id) =>
+            src[id].rarity === RARITY_ORDER[i] &&
+            !pl.has(id) &&
+            !taken.includes(id) &&
+            !(fresh && this.shopSeen.includes(id)),
+        );
+        if (pool.length) {
+          const id = pool[Math.floor(this.rng() * pool.length)];
+          taken.push(id);
+          this.shopSeen.push(id);
+          return id;
+        }
       }
-    }
     return null;
   }
+  /** What a gun or item costs and looks like on a shop shelf. */
+  shopLoot(id: string): ShopItem {
+    const rar = itemRarity(id),
+      up = 1 + 0.1 * (this.floor - 1),
+      sale = this.is('sale') ? 0.7 : 1;
+    const base = ({ common: 30, rare: 48, epic: 75, legendary: 170 } as Record<string, number>)[rar];
+    return {
+      kind: 'loot',
+      id,
+      frame: itemIcon(id),
+      name: itemName(id),
+      price: Math.round(Math.round(base * up) * sale),
+      color: RARITY[rar].css,
+      tint: RARITY[rar].color,
+    };
+  }
   setupShop(r: Room) {
-    const taken: string[] = [],
-      up = 1 + 0.1 * (this.floor - 1);
+    const taken: string[] = [];
     const loot = (
       [
         this.rollShop('gun', taken),
@@ -2688,18 +2803,7 @@ export class GameScene extends Phaser.Scene {
         this.rollShop('item', taken),
         this.rollShop('item', taken),
       ].filter(Boolean) as string[]
-    ).map((id) => {
-      const rar = itemRarity(id);
-      return {
-        kind: 'loot',
-        id,
-        frame: itemIcon(id),
-        name: itemName(id),
-        price: Math.round(({ common: 30, rare: 48, epic: 75, legendary: 170 } as Record<string, number>)[rar] * up),
-        color: RARITY[rar].css,
-        tint: RARITY[rar].color,
-      };
-    });
+    ).map((id) => this.shopLoot(id));
     const supplies = [
       { kind: 'heart', frame: 'h_full', name: 'Heart', price: 12 },
       { kind: 'key', frame: 'key', name: 'Key', price: 15 },
@@ -2710,15 +2814,16 @@ export class GameScene extends Phaser.Scene {
     const place = (list: ShopItem[], cols: number[], ty: number) =>
       list.map((s, i) => ({ ...s, x: (r.mx + cols[i] + 0.5) * TILE, y: ty * TILE + 12 }));
     const stock = place(loot, [-6, -3, 0, 3], r.my - 2).concat(place(supplies, [-6, -3, 0, 3, 6], r.my + 2));
-    if (this.is('sale')) for (const s of stock) s.price = Math.round(s.price * 0.7);
+    if (this.is('sale')) for (const s of stock) if (s.kind !== 'loot') s.price = Math.round(s.price * 0.7);
     this.shopTags = [];
+    this.shelves = [];
     for (const s of stock) {
       const { x, y } = s;
       this.add
         .image(x, y, 'atlas', 'pedestal')
         .setOrigin(0.5, 0.9)
         .setDepth(y - 2);
-      this.add
+      const glow = this.add
         .image(x, y - 12, 'glow')
         .setBlendMode('ADD')
         .setTint(s.tint || 0xffd76a)
@@ -2733,7 +2838,34 @@ export class GameScene extends Phaser.Scene {
       const cost = () => Math.round(s.price * (this.player.items.includes('coupon') ? 0.75 : 1));
       const entry = { tag, cost, shown: s.price };
       this.shopTags.push(entry);
-      const it = this.addInteract({
+      const clear = () => {
+        icon.destroy();
+        tag.destroy();
+        glow.setVisible(false);
+        this.removeInteract(it);
+        this.shopTags.splice(this.shopTags.indexOf(entry), 1);
+        this.shelves = this.shelves.filter((sh) => sh.item !== s);
+      };
+      if (s.kind === 'loot')
+        this.shelves.push({
+          item: s,
+          // you got this one somewhere else: put something new on the shelf (or leave it empty if nothing is left)
+          swap: () => {
+            const kind = GUNS[s.id!] ? 'gun' : 'item';
+            const id = this.rollShop(
+              kind,
+              this.shelves.map((sh) => sh.item.id!),
+            );
+            if (!id) return clear();
+            Object.assign(s, this.shopLoot(id));
+            icon.setFrame(s.frame);
+            glow.setTint(s.tint!);
+            it.color = s.color;
+            entry.shown = -1;
+            this.fx.sparks(x, y - 16, s.tint!, 6);
+          },
+        });
+      const it: Interact = this.addInteract({
         x,
         y: y - 8,
         r: 22,
@@ -2764,10 +2896,7 @@ export class GameScene extends Phaser.Scene {
           if (s.kind === 'emp') pl.emps++;
           if (s.kind === 'loot') this.grant({ id: s.id });
           this.fx.sparks(x, y - 16, 0xffe08a, 10);
-          icon.destroy();
-          tag.destroy();
-          this.removeInteract(it);
-          this.shopTags.splice(this.shopTags.indexOf(entry), 1);
+          clear();
           if (this.keeper)
             this.keeperSay(
               ['"Pleasure."', '"Good pick."', '"No refunds."', '"Mind the boss."'][Math.floor(Math.random() * 4)],
@@ -2781,6 +2910,7 @@ export class GameScene extends Phaser.Scene {
       loop: true,
       callback: () => {
         const sc = this.player.scrap;
+        for (const sh of this.shelves.slice()) if (this.player.has(sh.item.id!)) sh.swap();
         for (const t of this.shopTags) {
           const c = t.cost();
           if (c !== t.shown) {
@@ -2814,6 +2944,7 @@ export class GameScene extends Phaser.Scene {
       this.addInteract({ x, y: y - 8, r: 22, color: '#' + color.toString(16).padStart(6, '0'), label, use });
     };
     const disc = () => (this.player.items.includes('coupon') ? 0.75 : 1) * (this.is('sale') ? 0.7 : 1);
+    const up = 1 + 0.1 * (this.floor - 1);
     const upCost = (g: GunSlot) => Math.round((28 + 22 * (g.lvl || 0)) * up * disc());
     station(
       -6,
@@ -2933,7 +3064,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---------- slot machine ----------
   setupSlot(x: number, y: number) {
-    const m = { x, y, cost: 10, busy: false } as SlotMachine;
+    const m = { x, y, cost: 10, busy: false, dry: 0 } as SlotMachine;
     m.spr = this.add.image(x, y, 'atlas', 'slot0').setOrigin(0.5, 0.95).setDepth(y);
     this.add
       .image(x, y - 14, 'glow')
@@ -2963,7 +3094,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.slot = m;
   }
-  rollSlot(): SlotResult {
+  rollSlot(pity = false): SlotResult {
     const lucky = this.player.lucky,
       q = Math.random();
     const pick = (w: Record<string, number>) => {
@@ -2975,14 +3106,15 @@ export class GameScene extends Phaser.Scene {
       }
       return 'coin';
     };
-    const pT = lucky ? 0.2 : 0.14,
-      pP = lucky ? 0.42 : 0.36;
+    // about two spins in three win something; a machine that has just eaten two spins always pays on the third
+    const pT = lucky ? 0.24 : 0.18,
+      pP = pity ? 1 : lucky ? 0.48 : 0.44;
     if (q < pT) {
-      const s = pick({ coin: 30, heart: 18, key: 14, ammo: 12, chest: 16, seven: 4, skull: 6 });
+      const s = pick({ coin: 24, heart: 16, key: 12, ammo: 10, chest: 14, gun: 14, seven: 5, skull: pity ? 0 : 5 });
       return { kind: 'triple', sym: s, reels: [s, s, s] };
     }
     if (q < pT + pP) {
-      const s = pick({ coin: 32, heart: 18, key: 14, ammo: 14, chest: 10, seven: 3, skull: 9 });
+      const s = pick({ coin: 28, heart: 18, key: 14, ammo: 12, chest: 10, gun: 10, seven: 4, skull: pity ? 0 : 4 });
       const others = SYMBOLS.filter((k) => k !== s),
         o = others[Math.floor(Math.random() * others.length)];
       const z = Math.random();
@@ -3003,11 +3135,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     pl.scrap -= this.slotCost(m);
-    m.cost = Math.min(40, m.cost + 3);
+    m.cost = Math.min(30, m.cost + 2);
     m.busy = true;
     pl.stats.spins++;
     sfx('buy');
-    const res = this.rollSlot();
+    const res = this.rollSlot(m.dry >= 2);
+    m.dry = res.kind === 'none' || res.sym === 'skull' ? m.dry + 1 : 0;
     const finish = () => {
       m.busy = false;
       if (!this.over) this.slotPayout(m, res);
@@ -3024,11 +3157,11 @@ export class GameScene extends Phaser.Scene {
     const coins = (n: number, val: number) => {
       for (let i = 0; i < n; i++) this.spawnPickup('scrap', x, y, val);
     };
-    const chestAt = (rar: RarityId) => {
+    const chestAt = (rar: RarityId, kind?: string) => {
       const k = this.chestSpots++ % 4,
         cx = x + 34 + k * 26;
       const p = this.freeSpotNear(cx, y + 26);
-      this.spawnChest(p.x, p.y, rar, true);
+      this.spawnChest(p.x, p.y, rar, true, false, kind);
     };
     if (res.kind === 'none') {
       sfx('lose');
@@ -3042,8 +3175,8 @@ export class GameScene extends Phaser.Scene {
     } else sfx(res.sym === 'skull' ? 'lose' : 'win');
     switch (res.sym) {
       case 'coin':
-        coins(triple ? 25 : 7, 2);
-        this.toast(triple ? 'JACKPOT!  +50 scrap' : 'Pair of coins  +14 scrap', '#ffd866');
+        coins(triple ? 30 : 10, 2);
+        this.toast(triple ? 'JACKPOT!  +60 scrap' : 'Pair of coins  +20 scrap', '#ffd866');
         break;
       case 'heart':
         pl.hp = triple ? pl.maxHp : Math.min(pl.maxHp, pl.hp + 2);
@@ -3061,8 +3194,17 @@ export class GameScene extends Phaser.Scene {
         this.toast(triple ? 'Three ammo!  All guns refilled' : 'Pair of ammo  Gun refilled', '#cfe08a');
         break;
       case 'chest':
-        chestAt(triple ? 'epic' : Math.random() < 0.6 ? 'common' : 'rare');
+        chestAt(triple ? 'epic' : Math.random() < 0.45 ? 'common' : Math.random() < 0.85 ? 'rare' : 'epic');
         this.toast(triple ? 'Three chests!  A Royal Chest appears' : 'Pair of chests  A free chest appears', '#cb8dff');
+        break;
+      case 'gun':
+        // guns are the prize people play for: a pair always pays one out
+        if (triple) chestAt(Math.random() < 0.8 ? 'epic' : 'legendary', 'gun');
+        else chestAt(Math.random() < 0.55 ? 'common' : 'rare', 'gun');
+        this.toast(
+          triple ? 'Three guns!  A Royal gun chest appears' : 'Pair of guns  A free gun chest appears',
+          '#cb8dff',
+        );
         break;
       case 'seven':
         if (triple) {
@@ -3093,42 +3235,123 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------- exit ----------
-  spawnHatch(x: number, y: number) {
-    const spr = this.add.image(x, y - 4, 'atlas', 'hatch_c').setDepth(D.DECAL + 1);
-    this.time.delayedCall(700, () => {
-      spr.setFrame('hatch_o');
-      sfx('open');
-      this.fx.ring(x, y - 4, 3, 0x7ef4ff, 400);
-    });
-    const g = this.add
-      .image(x, y - 4, 'glow')
+  /** The lift rises out of the floor once the boss is beaten. On the last level it is the way out. */
+  spawnLift(x: number, y: number) {
+    const last = this.floor >= STORY.goal;
+    const spr = this.add
+      .image(x, y, 'atlas', 'lift_off')
+      .setDepth(D.DECAL + 1)
+      .setScale(1, 0.1)
+      .setAlpha(0);
+    this.tweens.add({ targets: spr, scaleY: 1, alpha: 1, duration: 500, ease: 'Back.easeOut' });
+    this.fx.dustAt(x, y + 16, 4);
+    const beam = this.add
+      .image(x, y - 26, 'glow')
       .setBlendMode('ADD')
       .setTint(0x7ef4ff)
-      .setScale(1.8)
-      .setAlpha(0.3)
+      .setScale(1.5, 4.2)
+      .setAlpha(0)
       .setDepth(D.POOL);
-    this.tweens.add({ targets: g, alpha: 0.15, duration: 700, yoyo: true, repeat: -1 });
-    const last = this.floor >= STORY.goal; // the fifth level is the last: the hatch there leads out
+    const pool = this.add
+      .image(x, y, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0x7ef4ff)
+      .setScale(3)
+      .setAlpha(0)
+      .setDepth(D.POOL);
+    this.time.delayedCall(900, () => {
+      this.liftReady = true;
+      sfx('open');
+      this.fx.ring(x, y, 3.4, 0x7ef4ff, 450);
+      // the chevrons run upwards while the lift waits
+      let step = 0;
+      this.time.addEvent({
+        delay: 260,
+        loop: true,
+        callback: () => {
+          if (this.leaving) return;
+          step ^= 1;
+          spr.setFrame(step ? 'lift_on2' : 'lift_on');
+        },
+      });
+      spr.setFrame('lift_on');
+      this.tweens.add({ targets: beam, alpha: 0.22, duration: 400 });
+      this.tweens.add({ targets: pool, alpha: 0.26, duration: 400 });
+      const left = STORY.goal - this.floor;
+      this.toast(
+        last
+          ? 'The front gate is open.  Step on the lift to leave'
+          : 'Lift powered.  ' + left + (left === 1 ? ' level' : ' levels') + ' to the front gate',
+        '#7ef4ff',
+      );
+    });
     this.addInteract({
       x,
-      y: y - 4,
-      r: 24,
+      y: y - 2,
+      r: 26,
       color: '#7ef4ff',
-      label: () => (last ? 'Leave through the front gate' : 'Ride the lift up to Level ' + (this.floor + 1)),
-      use: () => (last ? this.winRun() : this.descend()),
+      label: () =>
+        !this.liftReady
+          ? 'The lift is powering up…'
+          : last
+            ? 'Leave through the front gate'
+            : 'Ride the lift up to Level ' + (this.floor + 1),
+      use: () => {
+        if (!this.liftReady) return;
+        if (last) this.winRun();
+        else this.rideLift(spr, beam);
+      },
     });
   }
-  descend() {
+  /** Stand the robot on the platform, lift both out of the room, then build the next level. */
+  rideLift(spr: Phaser.GameObjects.Image, beam: Phaser.GameObjects.Image) {
     if (this.leaving) return;
     this.leaving = true;
+    const pl = this.player;
+    pl.lockT = 9;
+    pl.invT = Math.max(pl.invT, 9);
+    pl.vx = pl.vy = 0;
+    pl.x = spr.x;
+    pl.y = spr.y + 4;
     sfx('ascend');
     this.floor++;
     this.saveBest();
     this.floor--;
-    const carry: Carry = this.player.save();
+    const carry: Carry = pl.save();
     carry.bossOrder = this.bossOrder;
-    this.cameras.main.fadeOut(450, 10, 13, 20);
-    this.time.delayedCall(480, () => this.scene.restart({ floor: this.floor + 1, carry }));
+    carry.shopSeen = this.shopSeen;
+    spr.setDepth(pl.y - 1);
+    this.tweens.add({ targets: beam, alpha: 0.5, scaleY: 7, duration: 500 });
+    this.fx.ring(spr.x, spr.y, 3, 0x7ef4ff, 400);
+    // the platform climbs and takes the robot with it
+    const from = { y: spr.y, py: pl.y };
+    const ride = { t: 0 };
+    this.tweens.add({
+      targets: ride,
+      t: 1,
+      duration: 1000,
+      delay: 250,
+      ease: 'Cubic.easeIn',
+      onUpdate: () => {
+        const up = ride.t * 150;
+        spr.y = from.y - up;
+        pl.y = from.py - up;
+        pl.x = spr.x;
+        if (Math.random() < 0.5) this.fx.sparks(spr.x + (Math.random() - 0.5) * 40, spr.y + 20, 0x7ef4ff, 1);
+      },
+    });
+    this.time.delayedCall(800, () => this.cameras.main.fadeOut(450, 10, 13, 20));
+    this.time.delayedCall(1300, () => this.scene.restart({ floor: this.floor + 1, carry }));
+  }
+  /** What the player should be doing right now, for the HUD. */
+  goalText(): string {
+    if (this.over) return '';
+    const last = this.floor >= STORY.goal;
+    if (this.boss && !this.boss.dead) return 'Beat ' + this.boss.def.name;
+    const room = this.level.rooms.find((r) => r.type === 'boss');
+    if (room && room.state === 'cleared') return last ? 'Leave by the front gate' : 'Ride the lift up';
+    if (room && (room.known || room.seen)) return 'Beat the boss';
+    return 'Find the boss room';
   }
 
   // ------------------------------------------------------------------ loop

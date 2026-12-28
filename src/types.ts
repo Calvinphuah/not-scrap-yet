@@ -448,6 +448,7 @@ export interface PlayerCarry {
   gadget: string | null;
   gadgetCd: number;
   gadget2: SpareGadget | null;
+  claimed?: string[];
 }
 
 /** Anything with a position and a box that the scene can push around the level. */

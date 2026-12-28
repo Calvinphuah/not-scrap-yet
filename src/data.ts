@@ -1081,7 +1081,7 @@ export const STORY = {
     '"I can hear your footsteps. One more door."',
     '"You could rest now. You never do. Thank you."',
   ],
-  first: 'You woke up in the scrap pit. The way out is up.',
+  first: 'The way out is up. Beat each boss to power its lift. Five levels to the front gate.',
   wake: [
     'Rebuilt from spare parts. Again.',
     'New casing. Same stubborn core.',

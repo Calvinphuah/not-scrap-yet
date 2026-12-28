@@ -51,7 +51,10 @@ const NO_BOUNCE: Record<string, number> = {
   missile: 1,
   kernel: 1,
 };
-const PERFECT = [0.42, 0.66]; // the sweet spot of a reload, as a share of the bar
+const PERFECT = [0.42, 0.66]; // the sweet spot of a reload at normal speed, as a share of the bar
+const PERFECT_MIN_S = 0.28; // the sweet spot never lasts less than this many seconds
+/** items that add heart containers (in half hearts) */
+const HEART_ITEMS: Record<string, number> = { goldgear: 4, heartcell: 2 };
 export { PERFECT };
 
 export class Player {
@@ -113,6 +116,10 @@ export class Player {
   kick: number;
   fireCd: number;
   reloadDur: number;
+  /** where the sweet spot of the current reload starts and ends, as shares of the bar */
+  reloadZone: [number, number];
+  /** items whose one-time pickup bonus was already given this run */
+  claimed: Set<string>;
   reloadT: number;
   fallT: number;
   lockT: number;
@@ -159,6 +166,7 @@ export class Player {
     this.cur = 0;
     this.items = [];
     this.combos = new Set();
+    this.claimed = new Set();
     this.stats = { kills: 0, time: 0, spins: 0, chests: 0, rooms: 0 };
     this.rolling = false;
     this.rollT = 0;
@@ -173,6 +181,7 @@ export class Player {
     this.fallT = 0;
     this.reloadT = 0;
     this.reloadDur = 1;
+    this.reloadZone = [PERFECT[0], PERFECT[1]];
     this.fireCd = 0;
     this.kick = 0;
     this.gadget = null;
@@ -221,6 +230,7 @@ export class Player {
       this.gadgetMax = this.gadget ? ITEM_DEFS[this.gadget].cd! : 1;
       this.gadget2 = carry.gadget2 ? { ...carry.gadget2 } : null;
       this.combos = new Set(carry.combos);
+      this.claimed = new Set(carry.claimed ?? carry.items);
       this.stats = { ...carry.stats };
       this.sevenCount = carry.sevenCount || 0;
       this.graze = carry.graze || 0;
@@ -248,6 +258,7 @@ export class Player {
       gadget: this.gadget,
       gadgetCd: this.gadgetCd,
       gadget2: this.gadget2 ? { ...this.gadget2 } : null,
+      claimed: [...this.claimed],
     };
   }
 
@@ -375,18 +386,80 @@ export class Player {
     }
     if (this.items.includes(id)) return;
     this.items.push(id);
-    if (id === 'goldgear') {
-      this.maxHp += 4;
-      this.hp = Math.min(this.maxHp, this.hp + 4);
+    // Bonus hearts come back every time you hold the item, but the heal and the free EMP are given once a run,
+    // so dropping an item and taking it again cannot farm them.
+    const first = !this.claimed.has(id);
+    this.claimed.add(id);
+    const hearts = HEART_ITEMS[id];
+    if (hearts) {
+      this.maxHp += hearts;
+      if (first) this.hp = Math.min(this.maxHp, this.hp + hearts);
     }
     if (id === 'floorplan') this.scene.revealAll();
-    if (id === 'heartcell') {
-      this.maxHp += 2;
-      this.hp = Math.min(this.maxHp, this.hp + 2);
-    }
-    if (id === 'capacitor') this.emps += 1;
+    if (id === 'capacitor' && first) this.emps += 1;
     this.recalc();
     this.checkCombos();
+  }
+
+  /** Why this gun cannot be dropped, or null if it can. */
+  gunDropBlock(i: number): string | null {
+    const g = this.guns[i];
+    if (!g) return 'Nothing to drop';
+    if (this.guns.length < 2) return 'You need at least one gun';
+    if (g.out) return 'That gun is in the air';
+    const endless = (s: GunSlot) => GUNS[s.id].ammo === Infinity;
+    if (endless(g) && !this.guns.some((o, j) => j !== i && endless(o))) return 'Keep one gun that never runs dry';
+    return null;
+  }
+  /** Takes a gun out of your hands and returns it (with its ammo), or null if it has to stay. */
+  dropGun(i: number): GunSlot | null {
+    if (this.gunDropBlock(i)) return null;
+    const [slot] = this.guns.splice(i, 1);
+    const next = Math.min(i < this.cur ? this.cur - 1 : this.cur, this.guns.length - 1);
+    this.cur = -1; // so switchTo sets the new gun up even if the number is the same
+    this.switchTo(next, true);
+    this.dropCombos();
+    return slot;
+  }
+  /** Puts a dropped gun back in your hands with the ammo it had. */
+  takeGun(slot: GunSlot) {
+    if (this.guns.some((g) => g.id === slot.id)) {
+      this.addGun(slot.id); // you found another one meanwhile: this one just tops it up
+      return;
+    }
+    this.guns.push(slot);
+    this.switchTo(this.guns.length - 1, true);
+    this.checkCombos();
+  }
+  /** Takes an item or gadget away. Returns false if you do not hold it. */
+  removeItem(id: string): boolean {
+    if (this.gadget === id) {
+      const spare = this.gadget2;
+      this.gadget = spare ? spare.id : null;
+      this.gadgetCd = spare ? spare.cd : 0;
+      this.gadgetMax = spare ? spare.max : 0;
+      this.gadget2 = null;
+    } else if (this.gadget2 && this.gadget2.id === id) {
+      this.gadget2 = null;
+    } else {
+      const i = this.items.indexOf(id);
+      if (i < 0) return false;
+      this.items.splice(i, 1);
+      const hearts = HEART_ITEMS[id];
+      if (hearts) {
+        this.maxHp = Math.max(2, this.maxHp - hearts);
+        this.hp = Math.min(this.hp, this.maxHp);
+      }
+      this.scene.onItemGone(id);
+    }
+    this.dropCombos();
+    return true;
+  }
+  /** Switches off combos whose parts you no longer hold. */
+  dropCombos() {
+    for (const id of [...this.combos]) if (!COMBOS[id].req.every((r) => this.has(r))) this.combos.delete(id);
+    this.recalc();
+    this.setGunSprite();
   }
   useGadget() {
     const sc = this.scene,
@@ -484,6 +557,15 @@ export class Player {
       def = GUNS[g.id];
     if (this.reloadT > 0 || g.out || g.clip >= this.clipSize(g.id) || g.ammo <= 0) return;
     this.reloadDur = this.reloadT = (def.reload / 1000) * this.reloadMul;
+    // A faster reload must not make the sweet spot harder to hit: it keeps the length in seconds it has at
+    // normal speed (so it takes up more of the bar), and never drops under a floor.
+    const base = PERFECT[1] - PERFECT[0];
+    const w = Math.min(
+      0.62,
+      Math.max((base * (def.reload / 1000)) / this.reloadDur, PERFECT_MIN_S / this.reloadDur, base),
+    );
+    const from = Math.min(Math.max((PERFECT[0] + PERFECT[1]) / 2 - w / 2, 0.2), 0.94 - w);
+    this.reloadZone = [from, from + w];
     this.reloadTried = false;
     this.reloadJam = false;
     this.hotClip = false;
@@ -691,7 +773,7 @@ export class Player {
           inp.fireJust = false;
         }
         const p = 1 - this.reloadT / this.reloadDur;
-        if (p >= PERFECT[0] && p <= PERFECT[1]) {
+        if (p >= this.reloadZone[0] && p <= this.reloadZone[1]) {
           this.reloadT = 0;
           this.finishReload();
           this.hotClip = true;
@@ -1211,7 +1293,9 @@ export class Player {
       this.bar.fillStyle(0x0b0e16, 0.9).fillRect(x0 - 1, y0 - 1, w + 2, 5);
       this.bar.fillStyle(0x3a4460, 1).fillRect(x0, y0, w, 3);
       if (!this.reloadTried)
-        this.bar.fillStyle(0xffd76a, 1).fillRect(x0 + w * PERFECT[0], y0, w * (PERFECT[1] - PERFECT[0]), 3);
+        this.bar
+          .fillStyle(0xffd76a, 1)
+          .fillRect(x0 + w * this.reloadZone[0], y0, w * (this.reloadZone[1] - this.reloadZone[0]), 3);
       this.bar.fillStyle(this.reloadJam ? 0xff4d8d : 0xffffff, 1).fillRect(x0 + w * p - 0.5, y0 - 1, 1.5, 5);
     }
   }

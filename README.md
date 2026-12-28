@@ -23,7 +23,8 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Guns**: more than 30, from common to legendary, including charge weapons and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
 - **Combos**: 36 pairings of guns and items that unlock extra effects.
-- **Shop**: buy, sell and upgrade guns. Chests come in four rarities.
+- **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
+- **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
 
 | Fight | Boss | Inventory |
@@ -43,7 +44,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 | Gadget / swap gadgets | Space / X |
 | Next gun | F, mouse wheel or 1 to 9 |
 | Map and teleport | Tab |
-| Inventory and settings | I |
+| Inventory and settings | I (point at a gun or item and click Drop to leave it on the floor) |
 
 ## How it is built
 

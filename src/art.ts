@@ -693,40 +693,53 @@ function slotMachine(g: Ctx, f: number) {
   r(g, P.steel, 21, 21, 2, 1);
   disc(g, P.red, 22.5, 12.5, 1.8);
 }
-function hatch(g: Ctx, open: boolean) {
-  // the lift: a square steel platform with a hazard border, corner posts and an arrow that lights up when it is ready
-  r(g, P.dk, 1, 2, 22, 21);
-  r(g, P.steel2, 2, 2, 20, 19);
-  r(g, P.steel, 3, 3, 18, 17);
-  r(g, P.steelHi, 3, 3, 18, 1);
-  for (let i = 0; i < 5; i++) {
-    r(g, P.amber, 3 + i * 4, 4, 2, 2);
-    r(g, P.amber, 3 + i * 4, 17, 2, 2);
-    if (i < 4) {
-      r(g, P.dk, 5 + i * 4, 4, 2, 2);
-      r(g, P.dk, 5 + i * 4, 17, 2, 2);
-    }
+/** The lift: a 3-tile steel platform with a hazard border, railings, corner lamps and chevrons that light up. */
+function lift(g: Ctx, on: boolean, step: number) {
+  // shadow, frame, deck
+  r(g, P.dk, 1, 3, 46, 43);
+  r(g, P.steel2, 2, 2, 44, 39);
+  r(g, P.steel, 4, 4, 40, 35);
+  r(g, P.steelHi, 4, 4, 40, 1);
+  // hazard stripes along the top and bottom edges
+  for (let i = 0; i < 10; i++) {
+    const c = i % 2 ? P.dk : P.amber;
+    r(g, c, 4 + i * 4, 5, 4, 3);
+    r(g, c, 4 + i * 4, 35, 4, 3);
   }
-  r(g, P.dk3, 5, 7, 14, 9);
-  r(g, open ? P.dk2 : P.dk, 6, 8, 12, 7);
-  const c = open ? P.cyan : P.steel2;
-  r(g, c, 11, 8, 2, 1);
-  r(g, c, 10, 9, 4, 1);
-  r(g, c, 9, 10, 6, 1);
-  r(g, c, 8, 11, 8, 1);
-  r(g, c, 11, 12, 2, 3);
-  if (open) r(g, P.white, 11, 8, 2, 1);
-  [
+  // the pad you stand on
+  r(g, P.dk3, 8, 10, 32, 23);
+  r(g, on ? P.dk2 : P.dk, 9, 11, 30, 21);
+  r(g, P.dk3, 9, 21, 30, 1);
+  // two chevrons pointing up: they take turns glowing while the lift is powered
+  const chevron = (top: number, c: string) => {
+    for (let i = 0; i < 6; i++) {
+      r(g, c, 22 - i * 2, top + i, 3, 2);
+      r(g, c, 23 + i * 2, top + i, 3, 2);
+    }
+  };
+  chevron(13, on ? (step === 0 ? P.white : P.cyan2) : P.steel2);
+  chevron(23, on ? (step === 1 ? P.white : P.cyan2) : P.steel2);
+  // side railings
+  r(g, P.cop3, 2, 8, 3, 28);
+  r(g, P.cop, 2, 8, 2, 28);
+  r(g, P.cop3, 43, 8, 3, 28);
+  r(g, P.cop, 44, 8, 2, 28);
+  // corner posts with a lamp each: red while the lift has no power, cyan when it is ready
+  for (const [x, y] of [
     [1, 1],
-    [20, 1],
-    [1, 18],
-    [20, 18],
-  ].forEach(([x, y]) => {
-    r(g, P.cop3, x, y, 3, 4);
-    r(g, P.cop, x, y, 3, 2);
-    r(g, open ? P.cyan : P.red, x + 1, y, 1, 1);
-  });
-  r(g, P.dk, 2, 21, 20, 2);
+    [42, 1],
+    [1, 33],
+    [42, 33],
+  ]) {
+    r(g, P.cop3, x, y, 5, 7);
+    r(g, P.cop, x, y, 5, 3);
+    r(g, on ? P.cyan : P.red, x + 1, y + 1, 3, 2);
+    if (on) r(g, P.white, x + 2, y + 1, 1, 1);
+  }
+  // front edge, so the platform has some thickness
+  r(g, P.steel2, 2, 40, 44, 2);
+  r(g, P.dk, 2, 42, 44, 4);
+  for (let i = 0; i < 11; i++) r(g, P.amber, 3 + i * 4, 43, 2, 2);
 }
 function lamp(g: Ctx) {
   r(g, P.cop2, 2, 0, 3, 2);
@@ -770,6 +783,16 @@ function gate(g: Ctx, vertical: boolean) {
 
 // ---------- slot symbols 14x14 ----------
 const SYM: Record<string, Draw> = {
+  gun(g: Ctx) {
+    r(g, P.steel2, 1, 3, 11, 5);
+    r(g, P.steel, 1, 3, 11, 3);
+    r(g, P.steelHi, 1, 3, 11, 1);
+    r(g, P.amber, 0, 4, 1, 2);
+    r(g, P.cop3, 8, 7, 4, 6);
+    r(g, P.cop, 8, 7, 3, 5);
+    r(g, P.dk3, 5, 8, 3, 1);
+    r(g, P.dk3, 5, 8, 1, 3);
+  },
   coin(g: Ctx) {
     disc(g, P.gold2, 7, 7, 6.5);
     disc(g, P.gold, 7, 7, 5.3);
@@ -870,7 +893,7 @@ const SYM: Record<string, Draw> = {
     r(g, P.pink, 9, 5, 2, 2);
   },
 };
-export const SYMBOLS = ['coin', 'heart', 'key', 'ammo', 'chest', 'seven', 'skull'];
+export const SYMBOLS = ['coin', 'heart', 'key', 'ammo', 'chest', 'gun', 'seven', 'skull'];
 
 // ---------- tiles ----------
 export const T = { FLOOR: 0, FACE: 8, TOP: 12, AO: 28, RUG: 29, BOSSF: 30, HAZ: 31, COUNT: 32 };
@@ -1517,8 +1540,9 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('pedestal', 16, 10, pedestal, P.out, true);
   s.add('slot0', 24, 32, (g) => slotMachine(g, 0), P.out, true);
   s.add('slot1', 24, 32, (g) => slotMachine(g, 1), P.out, true);
-  s.add('hatch_c', 24, 24, (g) => hatch(g, false), P.out, true);
-  s.add('hatch_o', 24, 24, (g) => hatch(g, true), P.out, true);
+  s.add('lift_off', 48, 46, (g) => lift(g, false, 0), P.out, true);
+  s.add('lift_on', 48, 46, (g) => lift(g, true, 0), P.out, true);
+  s.add('lift_on2', 48, 46, (g) => lift(g, true, 1), P.out, true);
   s.add('lamp', 7, 8, lamp);
   s.add('gate_h', 16, 16, (g) => gate(g, false), null);
   s.add('gate_v', 16, 16, (g) => gate(g, true), null);

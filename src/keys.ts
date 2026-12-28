@@ -77,6 +77,7 @@ const FIXED = [
   'Backquote',
   'Escape',
   'Tab',
+  'KeyX', // swap gadgets
 ];
 const BANNED = /^(Control|Alt|Meta|Escape|Tab|Enter|F\d+|Digit[1-9]|ContextMenu|OS|CapsLock|Unidentified|)$/;
 const STORE = 'scrapvault.keys';

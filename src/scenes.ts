@@ -94,9 +94,12 @@ export class TitleScene extends Phaser.Scene {
     logoTexture(this, 'logo', 'NOT SCRAP YET', 6);
     const logo = this.add.image(W / 2, 108, 'logo').setScale(2);
     this.tweens.add({ targets: logo, y: 104, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    ptext(this, W / 2, 190, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(
+    ptext(this, W / 2, 186, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(
       0.5,
     );
+    ptext(this, W / 2, 470, 'Climb five levels.  Beat each boss to power its lift.  Reach the front gate.', {
+      color: '#7ef4ff',
+    }).setOrigin(0.5);
     ptext(this, W - 12, H - 12, 'v1.0', { color: '#5a6680' }).setOrigin(1, 1);
 
     const start = ptext(this, W / 2, 446, 'CLICK OR TAP TO START', { px: 4, color: '#ffd76a' }).setOrigin(0.5);
