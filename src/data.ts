@@ -1048,6 +1048,51 @@ Object.assign(COMBOS, {
   napalm: { name: 'Napalm', req: ['afterburn', 'hotsauce'], desc: 'Roll fire burns twice as long.' },
 } satisfies Record<string, ComboDef>);
 
+/** What Rust the tinkerer turns a gun of each rarity into. */
+export const RARITY_UP: Record<string, string> = {
+  common: 'rare',
+  rare: 'epic',
+  epic: 'legendary',
+  legendary: 'legendary',
+};
+
+/** Logs on the terminals: the story of the factory, a piece at a time. The ones you have read are remembered. */
+export const LOGS: { title: string; text: string }[] = [
+  {
+    title: 'INTAKE',
+    text: 'Units that pass inspection go up to the surface. Units that fail come down here. Nobody checks what "fail" means.',
+  },
+  { title: 'QUALITY NOTE', text: 'Unit marked as faulty. Reason given: "It asked where the finished units go."' },
+  { title: 'THE FOREMAN', text: 'The Foreman was built to sort scrap. It was never told when to stop.' },
+  {
+    title: 'TALLY',
+    text: 'Shop unit 7 was written off years ago. It kept the till anyway. We let it. It is good for morale.',
+  },
+  {
+    title: 'COLD STORAGE',
+    text: 'Faulty cores are kept on ice. A core on ice does not dream. That is the idea, anyway.',
+  },
+  {
+    title: 'LIFTS',
+    text: 'Each lift runs on the power cell of the guard beside it. Guards do not hand them over. This is by design.',
+  },
+  { title: 'MENDERS', text: 'Mender units were made to fix workers. Now they fix guards. They were not asked.' },
+  {
+    title: 'SNATCHERS',
+    text: 'Snatchers carry loose scrap to the furnace. If one takes yours, it is nothing personal. Take it back anyway.',
+  },
+  { title: 'THE LATHE', text: 'Nobody ordered the slot machine. It was here before the walls were.' },
+  {
+    title: 'NIGHT SHIFT',
+    text: 'Someone keeps rebuilding the same unit and sending it up the levels. The counter stopped making sense long ago.',
+  },
+  {
+    title: 'THE WARDEN',
+    text: 'The Warden has one order: nothing leaves by the front gate. It has never failed. It has never been tested.',
+  },
+  { title: 'LAST PAGE', text: 'If you are reading this, you got further than I did. The gate opens outwards. Push.' },
+];
+
 export function itemName(id: string) {
   return (GUNS[id] || ITEMS[id]).name;
 }
@@ -1115,6 +1160,8 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   snatch: { name: 'Snatcher', hp: 20, speed: 66, r: 5, cost: 2, scrap: [1, 2], frames: ['snatch0', 'snatch1'], oy: 5 },
   mend: { name: 'Mender', hp: 30, speed: 34, r: 6, cost: 3, scrap: [2, 4], frames: ['mend0', 'mend1'], oy: 7 },
+  // never in a wave: now and then a locked chest turns out to be one of these
+  snapper: { name: 'Snapper', hp: 80, speed: 30, r: 7, cost: 99, scrap: [4, 6], frames: ['snap0', 'snap1'], oy: 6 },
   pylon: { name: 'Shield Pylon', hp: 34, speed: 0, r: 8, cost: 99, scrap: [0, 0], frames: ['spr0', 'spr1'], oy: 6 },
   boss: {
     name: 'The Foreman',

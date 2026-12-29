@@ -174,6 +174,8 @@ export interface Room {
   gates?: Gate[];
   known?: boolean;
   greeted?: boolean;
+  /** who is hiding in this room until it is cleared (see npcs.ts) */
+  visitor?: string;
 }
 
 export interface Level {
@@ -372,6 +374,8 @@ export interface Enemy {
   face: number;
   elite?: boolean;
   aura?: Image;
+  /** Snapper: the chest prize it gives back when beaten */
+  prize?: { rarity: RarityId; kind: string };
   /** Guard Saw: when it last cut this enemy */
   sawAt?: number;
   /** Snatcher: the scrap it is running off with */
@@ -440,6 +444,10 @@ export interface RunStats {
   rooms: number;
   /** near misses; the Game scene starts counting at the first one */
   grazes?: number;
+  /** times the overclock rig was used this run (each is +12% damage) */
+  oc?: number;
+  /** locked units let out of their cages this run */
+  freed?: number;
 }
 
 /** What the player keeps from one level to the next: made by Player.save(), read by the Player constructor. */

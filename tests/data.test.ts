@@ -5,7 +5,9 @@ import {
   ENEMIES,
   GUNS,
   ITEMS,
+  LOGS,
   RARITY,
+  RARITY_UP,
   RARITY_ORDER,
   STORY,
   THEMES,
@@ -15,7 +17,7 @@ import {
   rollChestRarity,
 } from '../src/data.js';
 import { ITEM_ART } from '../src/art.js';
-import { ENEMY_ART, GUN_ART, ITEM_MAPS, LEG } from '../src/sprites.js';
+import { ENEMY_ART, GUN_ART, ITEM_MAPS, LEG, NPC_ART } from '../src/sprites.js';
 
 describe('data tables', () => {
   it('gives every gun and item a known rarity', () => {
@@ -69,6 +71,34 @@ describe('sprites', () => {
     for (const [id, rows] of Object.entries(GUN_ART)) check('gun ' + id, rows);
     for (const [id, rows] of Object.entries(ITEM_MAPS)) check('item ' + id, rows);
     for (const [id, frames] of Object.entries(ENEMY_ART)) frames.forEach((rows, i) => check(`enemy ${id}#${i}`, rows));
+    for (const [id, rows] of Object.entries(NPC_ART)) check('npc ' + id, rows);
+  });
+});
+
+describe('ids', () => {
+  it('never uses one id for both a gun and an item (combos name them in one list)', () => {
+    for (const id of Object.keys(GUNS)) expect(ITEMS[id], id).toBeUndefined();
+  });
+
+  it('builds every combo from real guns and items', () => {
+    for (const [id, c] of Object.entries(COMBOS))
+      for (const need of c.req) expect(GUNS[need] ?? ITEMS[need], `${id} needs ${need}`).toBeDefined();
+  });
+
+  it('gives every enemy two frames that exist', () => {
+    const drawn = new Set(Object.keys(ENEMY_ART).flatMap((id) => [id + '0', id + '1']));
+    for (const [id, e] of Object.entries(ENEMIES)) {
+      expect(e.frames, id).toHaveLength(2);
+      if (!e.boss && id !== 'pylon') for (const f of e.frames) expect(drawn.has(f), `${id}: ${f}`).toBe(true);
+    }
+  });
+
+  it('has art for everyone you can meet, and a story to read', () => {
+    for (const id of ['pinch', 'clamp', 'rust', 'dot', 'cell', 'cage', 'rig', 'term'])
+      expect(NPC_ART[id], id).toBeDefined();
+    expect(LOGS.length).toBeGreaterThanOrEqual(10);
+    for (const log of LOGS) expect(log.text.length, log.title).toBeLessThan(140);
+    for (const to of Object.values(RARITY_UP)) expect(Object.values(GUNS).some((g) => g.rarity === to)).toBe(true);
   });
 });
 

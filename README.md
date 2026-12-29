@@ -19,34 +19,37 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 
 - **Tight controls**: 8-way movement, mouse aim, a dodge roll that passes through bullets, and a timed reload for bonus damage.
 - **Random levels**: rooms in several shapes, with holes, lava pools, conveyor belts and ice, depending on the level.
-- **Six bosses**: four of five guard bosses in a new order every run, then the Warden, who has a second form. Every boss has shield phases, a stun window and a last stand.
-- **Guns**: more than 30, from common to legendary, including charge weapons and guns that can be held two at a time.
+- **Seven bosses**: four of six guard bosses in a new order every run, then the Warden, who has a second form. Every boss has shield phases, a stun window and a last stand.
+- **Guns**: 38, from common to legendary, including charge weapons, laser beams that bounce off walls, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
-- **Combos**: 36 pairings of guns and items that unlock extra effects.
+- **Combos**: 47 pairings of guns and items that unlock extra effects.
+- **People to meet**: a collector who trades hearts for items, a sergeant with a dare, a tinkerer who rebuilds your gun, a nurse, locked-up units to set free, and an overclock rig. Each has its own deal.
+- **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
+- **Story logs**: a terminal on every level holds a piece of the factory's story. The ones you have read are remembered.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
 - **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold. Only dying, winning or Restart run in the menu starts over.
 
-| Fight | Boss | Inventory |
-| --- | --- | --- |
+| Fight                                         | Boss                            | Inventory                                    |
+| --------------------------------------------- | ------------------------------- | -------------------------------------------- |
 | ![A fight on the lava level](media/fight.png) | ![A boss fight](media/boss.png) | ![The inventory screen](media/inventory.png) |
 
 ## Controls
 
-| Action | Key |
-| --- | --- |
-| Move | W A S D |
-| Aim and shoot | Mouse, left click |
-| Dodge roll | Shift |
-| Reload | R (click again in the gold zone for a perfect reload) |
-| Open, buy, use | E |
-| EMP (clears enemy shots) | Q |
-| Gadget / swap gadgets | Space / X |
-| Next gun | F, mouse wheel or 1 to 9 |
-| Map and teleport | Tab |
-| Inventory | I (point at a gun or item and click Drop to leave it on the floor) |
-| Menu: settings, restart run | Esc |
+| Action                      | Key                                                                |
+| --------------------------- | ------------------------------------------------------------------ |
+| Move                        | W A S D                                                            |
+| Aim and shoot               | Mouse, left click                                                  |
+| Dodge roll                  | Shift                                                              |
+| Reload                      | R (click again in the gold zone for a perfect reload)              |
+| Open, buy, use              | E                                                                  |
+| EMP (clears enemy shots)    | Q                                                                  |
+| Gadget / swap gadgets       | Space / X                                                          |
+| Next gun                    | F, mouse wheel or 1 to 9                                           |
+| Map and teleport            | Tab                                                                |
+| Inventory                   | I (point at a gun or item and click Drop to leave it on the floor) |
+| Menu: settings, restart run | Esc                                                                |
 
 ## How it is built
 
@@ -65,6 +68,10 @@ src/main.ts       entry: Phaser setup
 src/scenes.ts     boot and title screens
 src/game.ts       the run: rooms, combat, loot, shop, boss arena logic
 src/enemies.ts    enemy and boss behaviour
+src/npcs.ts       people and machines you can meet, story logs
+src/beams.ts      laser beams
+src/save.ts       keeping a run across a refresh
+src/escape.ts     the ending scene
 src/player.ts     movement, guns, items, gadgets
 src/bullets.ts    bullet pool and collisions
 src/dungeon.ts    level generator
@@ -80,15 +87,15 @@ public/           files copied to the site as they are
 
 ## Scripts
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Start a local server with live reload |
-| `npm run build` | Type-check, then build the site into `dist/` |
-| `npm run preview` | Serve the built site locally |
-| `npm test` | Run the unit tests |
-| `npm run lint` | Run ESLint |
-| `npm run format` | Format the code with Prettier |
-| `npm run check` | Type-check, lint, check formatting and run the tests |
+| Command           | What it does                                         |
+| ----------------- | ---------------------------------------------------- |
+| `npm run dev`     | Start a local server with live reload                |
+| `npm run build`   | Type-check, then build the site into `dist/`         |
+| `npm run preview` | Serve the built site locally                         |
+| `npm test`        | Run the unit tests                                   |
+| `npm run lint`    | Run ESLint                                           |
+| `npm run format`  | Format the code with Prettier                        |
+| `npm run check`   | Type-check, lint, check formatting and run the tests |
 
 ## Host it
 

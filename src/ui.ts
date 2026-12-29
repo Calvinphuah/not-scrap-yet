@@ -1065,6 +1065,10 @@ export class UIScene extends Phaser.Scene {
         frame = ENEMIES[bossFor(g.floor, g.bossOrder)].frames[0];
         sc = 1;
       } else if (r.type === 'bonus' && !done && r.visited) frame = 'scut0';
+      else if (r.visitor && done) {
+        frame = 'npc_' + r.visitor; // someone is waiting in this room
+        sc = 1;
+      }
       if (im) {
         im.setVisible(!!frame);
         if (frame) im.setFrame(frame).setScale(sc).setPosition(mx, my);
@@ -1377,6 +1381,7 @@ export class UIScene extends Phaser.Scene {
     this.skipEscape = playEscape(this, {
       unit: this.g.unit,
       pets: ['pup', 'chomper', 'liddrone', 'magpie'].filter((id) => have.includes(id)),
+      freed: this.g.player.stats.freed || 0,
       done: () => {
         this.skipEscape = null;
         this.showGameOver(true);
@@ -1398,7 +1403,9 @@ export class UIScene extends Phaser.Scene {
     this.overLogo.setTexture(win ? 'logo_win' : 'logo_over');
     this.overLine.setText(
       win
-        ? u(this.g.unit) + ' beat the Warden and walked out the front gate.'
+        ? u(this.g.unit) +
+            ' beat the Warden and walked out the front gate' +
+            (s.freed ? ', with ' + s.freed + (s.freed > 1 ? ' others' : ' other') + ' it set free.' : '.')
         : u(this.g.unit) + ' goes back in the furnace.  ' + u(this.g.unit + 1) + ' is on the belt.',
     );
     this.overHint.setText(win ? 'CLICK OR PRESS ENTER TO PLAY AGAIN' : 'CLICK OR PRESS ENTER TO TRY AGAIN');

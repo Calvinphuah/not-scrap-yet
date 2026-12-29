@@ -6,6 +6,7 @@ import {
   ROLL_SHELL,
   ROLL_MARK,
   ENEMY_ART,
+  NPC_ART,
   HEART,
   KEY,
   SCRAP_IC,
@@ -1557,6 +1558,7 @@ export function buildArt(scene: Phaser.Scene) {
     );
   });
   s.map('key', KEY);
+  for (const id in NPC_ART) s.map('npc_' + id, NPC_ART[id]);
   s.map('keeper0', KEEPER[0]);
   s.map('keeper1', KEEPER[1]);
   s.map('scrap0', SCRAP_BITS[0]);

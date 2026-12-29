@@ -32,6 +32,8 @@ export interface EscapeOptions {
   unit: number;
   /** pets that run along, as item ids */
   pets: string[];
+  /** locked units you let out on the way: they run out behind you */
+  freed: number;
   done: () => void;
 }
 
@@ -48,6 +50,9 @@ export function playEscape(scene: Phaser.Scene, opts: EscapeOptions): () => void
     .setOrigin(0.5, 1)
     .setScale(6);
   const pets = opts.pets.map((id) => scene.add.image(0, 0, 'atlas', 'it_' + id).setScale(4));
+  const others = Array.from({ length: Math.min(4, opts.freed) }, () =>
+    scene.add.image(0, 0, 'atlas', 'npc_cell').setOrigin(0.5, 1).setScale(4),
+  );
   const logo = scene.add.image(W / 2, 150, 'logo').setAlpha(0);
   const free = ptext(scene, W / 2, 232, 'Unit ' + String(opts.unit).padStart(2, '0') + ' made it out.', {
     px: 2,
@@ -58,7 +63,7 @@ export function playEscape(scene: Phaser.Scene, opts: EscapeOptions): () => void
   const skip = ptext(scene, W - 16, H - 14, 'Click to skip', { color: '#8d97ad' })
     .setOrigin(1, 1)
     .setAlpha(0.7);
-  c.add([sky, far, factory, lights, ground, ...pets, bot, logo, free, skip]);
+  c.add([sky, far, factory, lights, ground, ...others, ...pets, bot, logo, free, skip]);
 
   // the factory is drawn once and then slides away to the left
   const F = factory;
@@ -165,6 +170,12 @@ export function playEscape(scene: Phaser.Scene, opts: EscapeOptions): () => void
       looked = true;
       sfx('door');
     }
+    // the units you freed come out of the gate after you, and stop a little way behind
+    others.forEach((o, i) => {
+      const lag = clamp01((t - 1.2 - i * 0.5) / (RUN_END - 1.6));
+      o.x = -40 + (240 - i * 60) * lag;
+      o.y = GROUND + 6 - Math.abs(Math.sin(t * 13 + i * 2)) * (lag < 1 ? 5 : 0);
+    });
     pets.forEach((p, i) => {
       const flies = /drone|magpie/.test(p.frame.name);
       const lag = clamp01((t - 0.4 - i * 0.25) / 2.2);

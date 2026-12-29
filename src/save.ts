@@ -55,6 +55,10 @@ function stats(v: unknown): RunStats | null {
   const out: RunStats = { kills, time, spins, chests, rooms };
   const grazes = num(o.grazes, 0, 1e7);
   if (grazes !== null) out.grazes = grazes;
+  const oc = num(o.oc, 0, 3),
+    freed = num(o.freed, 0, 1000);
+  if (oc !== null) out.oc = oc;
+  if (freed !== null) out.freed = freed;
   return out;
 }
 

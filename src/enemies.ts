@@ -12,6 +12,7 @@ const BOX: Record<string, [number, number]> = {
   pylon: [6, 5],
   scuttler: [5, 4],
   buzz: [4, 3],
+  snapper: [7, 5],
   snatch: [4, 3],
   mend: [5, 4],
   drone: [5, 4],
@@ -38,6 +39,7 @@ export const ENEMY_TINT: Record<string, number> = {
   pylon: 0x7ef4ff,
   scuttler: 0xd4503f,
   buzz: 0xd4503f,
+  snapper: 0xa8703e,
   snatch: 0x8f9a4a,
   mend: 0x8cf08a,
   drone: 0x8492ab,
@@ -532,6 +534,39 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
             sc.killEnemy(e);
             sc.suppressDrops = keep;
             return;
+          }
+        }
+        break;
+      }
+      case 'snapper': {
+        // a chest that bites: it creeps, then lunges. Every third lunge it spits a ring.
+        e.timer -= adt;
+        if (e.st === 'move') {
+          mvx = (dx / dist) * e.speed;
+          mvy = (dy / dist) * e.speed;
+          if (e.timer <= 0) {
+            e.st = 'aim';
+            e.timer = 0.4;
+          }
+        } else if (e.st === 'aim') {
+          if (e.timer <= 0) {
+            e.st = 'lunge';
+            e.timer = 0.38;
+            e.dvx = (dx / dist) * 190;
+            e.dvy = (dy / dist) * 190;
+            sfx('squish');
+          }
+        } else {
+          mvx = e.dvx!;
+          mvy = e.dvy!;
+          if (e.timer <= 0) {
+            e.st = 'move';
+            e.timer = 0.9;
+            e.n = (e.n || 0) + 1;
+            if (e.n % 3 === 0) {
+              for (let k = 0; k < 10; k++) shoot(sc, e, e.t + (k * TAU) / 10, 80);
+              sfx('eshoot');
+            }
           }
         }
         break;

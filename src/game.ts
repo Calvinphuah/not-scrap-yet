@@ -30,6 +30,8 @@ import { Player } from './player.js';
 import { spawnEnemy, updateEnemy, ENEMY_TINT } from './enemies.js';
 import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
+import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
+import type { Dare } from './npcs.js';
 import { saveRun, clearRun } from './save.js';
 import type { PText } from './ptext.js';
 import { shakeMul, keyName } from './keys.js';
@@ -143,6 +145,8 @@ export class GameScene extends Phaser.Scene {
   inp!: Input;
   bullets!: Bullets;
   laserG!: Phaser.GameObjects.Graphics;
+  /** Sgt. Clamp's dare, if one is on */
+  dare!: Dare | null;
   fx!: FX;
   crateLuck!: number;
   clutter!: number;
@@ -252,6 +256,7 @@ export class GameScene extends Phaser.Scene {
     this.camKX = 0;
     this.camKY = 0;
     this.keeper = null;
+    this.dare = null;
     this.shopTags = [];
     this.bossHurt = false;
     this.batteryUsed = false;
@@ -1040,6 +1045,7 @@ export class GameScene extends Phaser.Scene {
         this.spawnChest(cx, cy - 26, 'common', true, true, 'gun').starter = true;
       if (r.type === 'shop') this.setupShop(r);
     }
+    placeVisitors(this);
   }
 
   addProp(kind: string, tx: number, ty: number) {
@@ -1793,6 +1799,7 @@ export class GameScene extends Phaser.Scene {
     fx.decal('scorch', x, e.y - 1, 0x10131c, 0.5, e.def.boss ? 3 : e.r / 6);
     for (let i = 0; i < (e.def.boss ? 8 : 2); i++)
       fx.decal('bit', x + (Math.random() - 0.5) * e.r * 3, e.y + (Math.random() - 0.5) * e.r * 2, 0x3a4258, 0.9);
+    if (e.type === 'snapper' && e.prize) this.spawnChest(x, e.y, e.prize.rarity, true, false, e.prize.kind);
     if (e.type === 'buzz' && !this.suppressDrops) {
       // shot out of the air: the bomb still goes off, and it is the other enemies that are standing next to it
       this.time.delayedCall(70, () => {
@@ -2056,6 +2063,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     pl.damage(n);
+    dareHit(this);
     if (pl.items.includes('thorns')) this.spikes(pl.x, pl.y - 7);
     for (const o of this.enemies) if (!o.dead && !o.def.boss && o.type !== 'pylon') o.hopT = 0.35; // they got you: a little victory hop
     if (this.boss) this.bossHurt = true;
@@ -2447,6 +2455,7 @@ export class GameScene extends Phaser.Scene {
     r.state = 'active';
     this.activeRoom = r;
     this.lidLeft = this.player.combos.has('thick') ? 2 : 1;
+    dareStart(this);
     for (const g of r.gates!) {
       // the shutter slams shut: it drops from nothing to full height with a little bounce and a puff of dust
       this.block[g.i] = 1;
@@ -2577,6 +2586,7 @@ export class GameScene extends Phaser.Scene {
       cy = (r.my + 0.5) * TILE + 4,
       pl = this.player;
     const spot = this.freeSpotNear(cx, cy);
+    dareEnd(this, r, spot.x, spot.y);
     if (r.type === 'boss') {
       this.boss = null;
       for (let i = 0; i < 3; i++) this.spawnPickup('heart', spot.x, spot.y);
@@ -2593,6 +2603,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.toast('ROOM CLEAR', '#9af0c8');
+    showVisitor(this, r);
     if (pl.items.includes('lunch') && pl.hp < pl.maxHp) {
       pl.hp = Math.min(pl.maxHp, pl.hp + (pl.combos.has('packed') ? 2 : 1));
       sfx('heart');
@@ -2722,6 +2733,21 @@ export class GameScene extends Phaser.Scene {
     this.removeInteract(c.it);
     if (c.tag) c.tag.destroy();
     if (c.sparkle) c.sparkle.remove();
+    // now and then a locked chest bites back. Beat it and the prize is still yours.
+    if (!c.free && !c.starter && this.floor >= 2 && !this.activeRoom && Math.random() < 0.12) {
+      this.tweens.killTweensOf(c.glow);
+      c.glow.destroy();
+      c.shadow.destroy();
+      c.spr.destroy();
+      const e = spawnEnemy(this, 'snapper', c.x, c.y);
+      e.prize = { rarity: c.rarity, kind: c.kind };
+      e.hp = e.maxHp = 60 + this.floor * 22;
+      sfx('squish');
+      this.fx.shake(160, 0.008);
+      this.fx.puff(c.x, c.y - 6, 0xa8703e, 8);
+      this.toast('It was a Snapper! Beat it and the prize is yours.', '#ff7aa8');
+      return;
+    }
     pl.stats.chests++;
     const R = RARITY[c.rarity];
     c.spr.setFrame('chest_' + c.rarity + '_o');
