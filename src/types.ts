@@ -444,8 +444,6 @@ export interface RunStats {
   rooms: number;
   /** near misses; the Game scene starts counting at the first one */
   grazes?: number;
-  /** times the overclock rig was used this run (each is +12% damage) */
-  oc?: number;
   /** locked units let out of their cages this run */
   freed?: number;
 }
@@ -471,7 +469,12 @@ export interface PlayerCarry {
 }
 
 /** A whole run between levels: what the player carries, plus the run's boss order and what shops have shown. */
-export type RunCarry = PlayerCarry & { bossOrder?: string[]; shopSeen?: string[] };
+export type RunCarry = PlayerCarry & {
+  bossOrder?: string[];
+  shopSeen?: string[];
+  /** the characters that have already shown up this run */
+  met?: string[];
+};
 
 /** Anything with a position and a box that the scene can push around the level. */
 export interface Body {

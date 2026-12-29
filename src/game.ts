@@ -168,6 +168,9 @@ export class GameScene extends Phaser.Scene {
   bossSigns!: Phaser.GameObjects.Image[];
   /** guns and items shops have shown this run, so the next shop shows new ones */
   shopSeen!: string[];
+  /** the characters that showed up on earlier levels of this run, and the one on this level */
+  met!: string[];
+  visitorNow: string | null = null;
   /** the gun and item shelves of this level's shop */
   shelves!: { item: ShopItem; swap: () => void }[];
   shopTags!: { tag: PText; cost: () => number; shown: number }[];
@@ -217,6 +220,8 @@ export class GameScene extends Phaser.Scene {
     this.carry = (data && data.carry) || null;
     this.bossOrder = (this.carry && this.carry.bossOrder) || newBossOrder();
     this.shopSeen = (this.carry && this.carry.shopSeen) || [];
+    this.met = (this.carry && this.carry.met) || [];
+    this.visitorNow = null;
     this.shelves = [];
     this.forceShift = (data && data.shift) || null;
   }
@@ -2206,12 +2211,14 @@ export class GameScene extends Phaser.Scene {
     const carry: Carry = this.player.save();
     carry.bossOrder = this.bossOrder;
     carry.shopSeen = this.shopSeen;
+    carry.met = this.visitorNow ? this.met.concat(this.visitorNow) : this.met;
     return carry;
   }
   /** Keeps the run in the browser, so a refresh comes back to this level with what you hold. */
   keepRun() {
     if (this.over || this.leaving || this.player.hp <= 0) return;
-    saveRun(this.floor, this.runCarry());
+    // a refresh builds this level again, so whoever is here now does not count as met yet
+    saveRun(this.floor, { ...this.runCarry(), met: this.met });
   }
   // you beat the Warden and climbed out: the run ends here, with the summary screen
   winRun() {

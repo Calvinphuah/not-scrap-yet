@@ -334,8 +334,7 @@ export class Player {
       (it('hotloads') ? 1.2 : 1) *
       (it('goldgear') ? 1.35 : 1) *
       (it('bigbore') ? 1.25 : 1) *
-      (it('laststand') && this.hp <= 2 ? 1.5 : 1) *
-      (1 + 0.12 * (this.stats.oc || 0));
+      (it('laststand') && this.hp <= 2 ? 1.5 : 1);
     // bullet upgrades
     this.mods = {
       drill: it('drilltips'),

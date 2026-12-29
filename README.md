@@ -23,9 +23,8 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Guns**: 38, from common to legendary, including charge weapons, laser beams that bounce off walls, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
 - **Combos**: 47 pairings of guns and items that unlock extra effects.
-- **People to meet**: a collector who trades hearts for items, a sergeant with a dare, a tinkerer who rebuilds your gun, a nurse, locked-up units to set free, and an overclock rig. Each has its own deal.
+- **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
-- **Story logs**: a terminal on every level holds a piece of the factory's story. The ones you have read are remembered.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
@@ -68,7 +67,7 @@ src/main.ts       entry: Phaser setup
 src/scenes.ts     boot and title screens
 src/game.ts       the run: rooms, combat, loot, shop, boss arena logic
 src/enemies.ts    enemy and boss behaviour
-src/npcs.ts       people and machines you can meet, story logs
+src/npcs.ts       the characters you can meet
 src/beams.ts      laser beams
 src/save.ts       keeping a run across a refresh
 src/escape.ts     the ending scene

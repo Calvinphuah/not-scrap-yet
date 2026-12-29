@@ -29,6 +29,7 @@ function sample(): { floor: number; carry: Record<string, unknown> } {
         claimed: ['boosters', 'heartcell'],
         bossOrder: ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7'],
         shopSeen: ['scatter', 'boosters'],
+        met: ['clamp'],
       },
     }),
   );
@@ -42,6 +43,7 @@ describe('saved runs', () => {
     expect(run!.carry.guns[0].ammo).toBe(Infinity);
     expect(run!.carry.guns[1].ammo).toBe(96);
     expect(run!.carry.gadget2).toEqual({ id: 'blink', cd: 3, max: 8 });
+    expect(run!.carry.met).toEqual(['clamp']);
   });
 
   it('never hands endless ammo to a gun that should run dry', () => {
@@ -65,6 +67,7 @@ describe('saved runs', () => {
     ['negative scrap', (s) => (s.carry.scrap = -1)],
     ['a current gun that is out of range', (s) => (s.carry.cur = 7)],
     ['missing stats', (s) => delete s.carry.stats],
+    ['a visitor that does not exist', (s) => (s.carry.met = ['nobody'])],
   ];
   for (const [name, edit] of bad)
     it('rejects ' + name, () => {

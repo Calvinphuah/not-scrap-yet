@@ -123,27 +123,9 @@ export const ROLL_MARK = [
   '............',
 ];
 
-// ---------------------------------------------------------------- people and machines you can meet
+// ---------------------------------------------------------------- the few you can meet
 const BARS = '.S..S..S..S..S..s';
 export const NPC_ART: Record<string, string[]> = {
-  // the collector: top hat, gold monocle, long purple coat
-  pinch: [
-    '...KKKKKK....',
-    '...KKKKKK....',
-    '...KgggggK...',
-    '.KKKKKKKKKK..',
-    '..lvvvvvvV...',
-    '.lvKKKKKKvV..',
-    '.lvKgKKaKvV..',
-    '.vvKKKKKKVV..',
-    '..vvvvvVVV...',
-    '.PVVVgVVVPP..',
-    '.PVVVVVVVPP..',
-    '.PVVVgVVVPP..',
-    '..PPPPPPPP...',
-    '..DD....DD...',
-    '..dd....dd...',
-  ],
   // the drill sergeant: square olive bot, red lamp, a medal
   clamp: [
     '.....rr......',
@@ -177,24 +159,6 @@ export const NPC_ART: Record<string, string[]> = {
     '.WooooooOuS..',
     '.OOOOOOOuu...',
     '..uuuuuuu....',
-    '..DD....DD...',
-    '..dd....dd...',
-  ],
-  // the nurse: white, a red cross, pink cheeks
-  dot: [
-    '....wwwww....',
-    '...wwrrwh....',
-    '..wwwwwwwh...',
-    '.wwKKKKKKwh..',
-    '.wwKaKKaKwh..',
-    '.wwKKKKKKhS..',
-    '.wnwwwwwnhS..',
-    '..hhhhhhSS...',
-    '.wwwwrwwwhS..',
-    '.wwwrrrwwhS..',
-    '.wwwwrwwwhS..',
-    '.whhhhhhhSS..',
-    '..SSSSSSSS...',
     '..DD....DD...',
     '..dd....dd...',
   ],
@@ -235,36 +199,6 @@ export const NPC_ART: Record<string, string[]> = {
     BARS,
     'SDDDDDDDDDDDDDDDU',
     'sUUUUUUUUUUUUUUUU',
-  ],
-  // the overclock rig: a lever, a gauge in the red
-  rig: [
-    '....rr.......',
-    '....RR.......',
-    '....DD.......',
-    '.DDDDDDDDDDD.',
-    '.DUUUUUUUUUd.',
-    '.DUKKKKKKKUd.',
-    '.DUK1yfFrKUd.',
-    '.DUKKKKKKKUd.',
-    '.DUUUUUUUUUd.',
-    '.DUyUUUUUrUd.',
-    '.DUUUUUUUUUd.',
-    '.DDDDDDDDDDd.',
-    '.ddddddddddd.',
-  ],
-  // a log terminal
-  term: [
-    '.DDDDDDDDD.',
-    '.DKKKKKKKD.',
-    '.DKaaaaKKD.',
-    '.DKKKKKKKD.',
-    '.DKaaaaaKD.',
-    '.DKKKKKKKD.',
-    '.DKaaaKKKD.',
-    '.DDDDDDDDD.',
-    '...DUUD....',
-    '..DUUUUD...',
-    '.DDDDDDDDD.',
   ],
 };
 

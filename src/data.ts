@@ -1048,6 +1048,27 @@ Object.assign(COMBOS, {
   napalm: { name: 'Napalm', req: ['afterburn', 'hotsauce'], desc: 'Roll fire burns twice as long.' },
 } satisfies Record<string, ComboDef>);
 
+/**
+ * The characters you can meet. They are rare on purpose: a level has one only some of the time,
+ * and each shows up at most once in a run. The number is how likely each is to be the one picked.
+ */
+export const VISITOR_WEIGHT: Record<string, number> = { clamp: 2, cell: 2, rust: 1 };
+/** How likely a level is to have a visitor at all. */
+export const VISITOR_CHANCE = 0.4;
+
+/** Picks this level's visitor, or none. `met` is who has already shown up this run. */
+export function pickVisitor(rng: () => number, floor: number, met: string[]): string | null {
+  if (rng() >= VISITOR_CHANCE) return null;
+  // Rust has nothing to rebuild on the first level: all you hold is the Sparkplug
+  const pool = Object.keys(VISITOR_WEIGHT).filter((id) => !met.includes(id) && !(id === 'rust' && floor < 2));
+  let roll = rng() * pool.reduce((sum, id) => sum + VISITOR_WEIGHT[id], 0);
+  for (const id of pool) {
+    roll -= VISITOR_WEIGHT[id];
+    if (roll < 0) return id;
+  }
+  return null;
+}
+
 /** What Rust the tinkerer turns a gun of each rarity into. */
 export const RARITY_UP: Record<string, string> = {
   common: 'rare',
@@ -1055,43 +1076,6 @@ export const RARITY_UP: Record<string, string> = {
   epic: 'legendary',
   legendary: 'legendary',
 };
-
-/** Logs on the terminals: the story of the factory, a piece at a time. The ones you have read are remembered. */
-export const LOGS: { title: string; text: string }[] = [
-  {
-    title: 'INTAKE',
-    text: 'Units that pass inspection go up to the surface. Units that fail come down here. Nobody checks what "fail" means.',
-  },
-  { title: 'QUALITY NOTE', text: 'Unit marked as faulty. Reason given: "It asked where the finished units go."' },
-  { title: 'THE FOREMAN', text: 'The Foreman was built to sort scrap. It was never told when to stop.' },
-  {
-    title: 'TALLY',
-    text: 'Shop unit 7 was written off years ago. It kept the till anyway. We let it. It is good for morale.',
-  },
-  {
-    title: 'COLD STORAGE',
-    text: 'Faulty cores are kept on ice. A core on ice does not dream. That is the idea, anyway.',
-  },
-  {
-    title: 'LIFTS',
-    text: 'Each lift runs on the power cell of the guard beside it. Guards do not hand them over. This is by design.',
-  },
-  { title: 'MENDERS', text: 'Mender units were made to fix workers. Now they fix guards. They were not asked.' },
-  {
-    title: 'SNATCHERS',
-    text: 'Snatchers carry loose scrap to the furnace. If one takes yours, it is nothing personal. Take it back anyway.',
-  },
-  { title: 'THE LATHE', text: 'Nobody ordered the slot machine. It was here before the walls were.' },
-  {
-    title: 'NIGHT SHIFT',
-    text: 'Someone keeps rebuilding the same unit and sending it up the levels. The counter stopped making sense long ago.',
-  },
-  {
-    title: 'THE WARDEN',
-    text: 'The Warden has one order: nothing leaves by the front gate. It has never failed. It has never been tested.',
-  },
-  { title: 'LAST PAGE', text: 'If you are reading this, you got further than I did. The gate opens outwards. Push.' },
-];
 
 export function itemName(id: string) {
   return (GUNS[id] || ITEMS[id]).name;

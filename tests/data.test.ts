@@ -5,7 +5,6 @@ import {
   ENEMIES,
   GUNS,
   ITEMS,
-  LOGS,
   RARITY,
   RARITY_UP,
   RARITY_ORDER,
@@ -14,6 +13,8 @@ import {
   WILD_POOL,
   bossFor,
   mulberry32,
+  pickVisitor,
+  VISITOR_WEIGHT,
   rollChestRarity,
 } from '../src/data.js';
 import { ITEM_ART } from '../src/art.js';
@@ -93,12 +94,34 @@ describe('ids', () => {
     }
   });
 
-  it('has art for everyone you can meet, and a story to read', () => {
-    for (const id of ['pinch', 'clamp', 'rust', 'dot', 'cell', 'cage', 'rig', 'term'])
-      expect(NPC_ART[id], id).toBeDefined();
-    expect(LOGS.length).toBeGreaterThanOrEqual(10);
-    for (const log of LOGS) expect(log.text.length, log.title).toBeLessThan(140);
+  it('has art for everyone you can meet', () => {
+    for (const id of ['clamp', 'rust', 'cell', 'cage']) expect(NPC_ART[id], id).toBeDefined();
     for (const to of Object.values(RARITY_UP)) expect(Object.values(GUNS).some((g) => g.rarity === to)).toBe(true);
+  });
+});
+
+describe('visitors', () => {
+  it('are rare: under half the levels, never twice in a run, and Rust never on level 1', () => {
+    const rng = mulberry32(99);
+    let seen = 0,
+      rust = 0;
+    const RUNS = 2000;
+    for (let run = 0; run < RUNS; run++) {
+      const met: string[] = [];
+      for (let floor = 1; floor <= STORY.goal; floor++) {
+        const id = pickVisitor(rng, floor, met);
+        if (!id) continue;
+        expect(VISITOR_WEIGHT[id], id).toBeDefined();
+        expect(met).not.toContain(id);
+        if (id === 'rust') expect(floor).toBeGreaterThan(1);
+        met.push(id);
+      }
+      seen += met.length;
+      if (met.includes('rust')) rust++;
+    }
+    expect(seen / RUNS).toBeGreaterThan(1);
+    expect(seen / RUNS).toBeLessThan(2.4);
+    expect(rust / RUNS).toBeLessThan(0.6); // Rust is in fewer than six runs out of ten
   });
 });
 
