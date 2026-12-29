@@ -158,6 +158,7 @@ export class GameScene extends Phaser.Scene {
   bossHurt!: boolean;
   /** the lift has power and can be ridden */
   liftReady!: boolean;
+  ice!: Uint8Array;
   /** seconds until the run is next written to the browser's storage */
   keepT!: number;
   bossSigns!: Phaser.GameObjects.Image[];
@@ -224,6 +225,7 @@ export class GameScene extends Phaser.Scene {
     this.H = this.level.H;
     this.grid = this.level.grid;
     this.pit = this.level.pit;
+    this.ice = this.level.ice;
     this.block = new Uint8Array(this.W * this.H); // 1 = gate, 2 = crate or barrel
     this.props = new Map();
     this.enemies = [];
@@ -304,11 +306,11 @@ export class GameScene extends Phaser.Scene {
       }
       return a;
     };
-    this.roster = sh(['scuttler', 'drone', 'popper', 'spitter'])
+    this.roster = sh(['scuttler', 'drone', 'popper', 'spitter', 'buzz'])
       .slice(0, 3)
       .concat(
         sh(
-          ['boiler', 'ram', 'lancer', 'sprinkler', 'blob', 'miner', 'guard', 'flick'].filter(
+          ['boiler', 'ram', 'lancer', 'sprinkler', 'blob', 'miner', 'guard', 'flick', 'snatch', 'mend'].filter(
             (t) => !this.theme.must.includes(t),
           ),
         ).slice(0, 4 - this.theme.must.length),
@@ -316,6 +318,7 @@ export class GameScene extends Phaser.Scene {
       .concat(this.theme.must);
     this.roster = [...new Set(this.roster)]; // the level's regulars are always on it
     this.drawPits();
+    this.drawIce();
     this.populate();
     if (this.player.items.includes('floorplan')) this.revealAll();
 
@@ -1086,6 +1089,38 @@ export class GameScene extends Phaser.Scene {
       for (let tx = x0; tx <= x1; tx++) if (this.solidTile(tx, ty) || (pits && this.pit[ty * this.W + tx])) return true;
     return false;
   }
+  iceAt(x: number, y: number) {
+    const tx = Math.floor(x / TILE),
+      ty = Math.floor(y / TILE);
+    return tx >= 0 && ty >= 0 && tx < this.W && ty < this.H && this.ice[ty * this.W + tx] === 1;
+  }
+  /** Cold Storage: sheets of ice, pale and glossy, with a bright rim so their edge is easy to read. */
+  drawIce() {
+    const W = this.W,
+      I = this.ice;
+    if (!I.includes(1)) return;
+    const g = this.add.graphics().setDepth(D.DECAL - 1);
+    const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < this.H && I[y * W + x] === 1;
+    for (let y = 0; y < this.H; y++)
+      for (let x = 0; x < W; x++) {
+        if (!I[y * W + x]) continue;
+        const px = x * TILE,
+          py = y * TILE,
+          h = (x * 73 + y * 151) % 97;
+        g.fillStyle(0xa8dcf8, 0.55).fillRect(px, py, TILE, TILE);
+        // glints: short diagonal streaks, different on every tile
+        g.fillStyle(0xffffff, 0.75);
+        g.fillRect(px + 2 + (h % 9), py + 3 + ((h * 5) % 9), 3, 1);
+        g.fillRect(px + 3 + (h % 9), py + 2 + ((h * 5) % 9), 1, 1);
+        if (h % 3 === 0) g.fillRect(px + 9 - (h % 5), py + 11 - (h % 4), 2, 1);
+        g.fillStyle(0x5a9ad0, 0.5).fillRect(px + ((h * 3) % 12), py + 13 - (h % 6), 4, 1); // a crack
+        g.fillStyle(0xe8f8ff, 0.9);
+        if (!at(x, y - 1)) g.fillRect(px, py, TILE, 1);
+        if (!at(x, y + 1)) g.fillRect(px, py + TILE - 1, TILE, 1);
+        if (!at(x - 1, y)) g.fillRect(px, py, 1, TILE);
+        if (!at(x + 1, y)) g.fillRect(px + TILE - 1, py, 1, TILE);
+      }
+  }
   pitAt(x: number, y: number) {
     const tx = Math.floor(x / TILE),
       ty = Math.floor(y / TILE);
@@ -1290,6 +1325,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (e.danceT > 0) d *= 1.25;
     if (e.shrinkT > 0) d *= 1.6;
+    if ((e.frozenT > 0 || e.chill > 0) && this.player.cleats) d *= 1.3;
     if (e.paintUntil! > this.time.now) d *= 1.2;
     if (e.exposeT! > 0) d *= 1.6;
     if (b) {
@@ -1476,6 +1512,7 @@ export class GameScene extends Phaser.Scene {
     pl.stats.grazes = (pl.stats.grazes || 0) + 1;
     this.fx.sparks(b.x, b.y, 0x7ef4ff, 3);
     sfx('graze');
+    if (pl.items.includes('lens')) this.slowT = Math.max(this.slowT, pl.combos.has('bullettime') ? 1.6 : 0.8);
     if (pl.items.includes('socks')) {
       let tgt = null,
         best = 160 * 160;
@@ -1756,6 +1793,20 @@ export class GameScene extends Phaser.Scene {
     fx.decal('scorch', x, e.y - 1, 0x10131c, 0.5, e.def.boss ? 3 : e.r / 6);
     for (let i = 0; i < (e.def.boss ? 8 : 2); i++)
       fx.decal('bit', x + (Math.random() - 0.5) * e.r * 3, e.y + (Math.random() - 0.5) * e.r * 2, 0x3a4258, 0.9);
+    if (e.type === 'buzz' && !this.suppressDrops) {
+      // shot out of the air: the bomb still goes off, and it is the other enemies that are standing next to it
+      this.time.delayedCall(70, () => {
+        if (!this.over) this.explode(x, y, 30, 16 * this.player.dmgMul, true, null);
+      });
+    }
+    if (e.type === 'snatch' && e.loot && !this.suppressDrops) {
+      // the thief drops what it took, and a bit more
+      const back = Math.ceil(e.loot * 1.5);
+      const coins = Math.min(10, back);
+      for (let i = 0; i < coins; i++)
+        this.spawnPickup('scrap', x, y, Math.floor(back / coins) + (i < back % coins ? 1 : 0));
+      fx.text(x, y - 12, 'SCRAP BACK', '#ffd866');
+    }
     if (e.type === 'popper' && !this.suppressDrops && e.shrinkT <= 0) {
       for (let i = 0; i < 8; i++)
         this.bullets.fire({
@@ -1778,6 +1829,16 @@ export class GameScene extends Phaser.Scene {
     fx.shake(90, 0.004);
     if (e.elite || e.def.boss) this.hitstop = Math.max(this.hitstop, 30); // no freeze on normal kills: it made the controls feel late
     this.player.stats.kills++;
+    if (!this.suppressDrops) {
+      const pl = this.player;
+      if (pl.items.includes('adrenaline')) pl.rush();
+      if (pl.items.includes('powderkeg') && !e.def.boss && e.type !== 'buzz' && e.type !== 'pylon') {
+        const big = pl.combos.has('reaction');
+        this.time.delayedCall(90, () => {
+          if (!this.over) this.explode(x, y, big ? 40 : 24, (big ? 14 : 10) * pl.dmgMul, true, null);
+        });
+      }
+    }
     if (this.player.items.includes('siphon') && ++this.player.siphonN >= 20) {
       const pl = this.player;
       pl.siphonN = 0;
@@ -1955,6 +2016,11 @@ export class GameScene extends Phaser.Scene {
       this.fx.puff(x, y, 0x8a7a66, 3);
       sfx('crate');
       const q = (Math.random() / this.crateLuck) * (this.is('crates') ? 0.6 : 1);
+      if (q >= 0.34 && this.player.items.includes('party')) {
+        this.spawnPickup('scrap', x, y + 6, 1);
+        this.fx.sparks(x, y, 0xff7aa8, 5);
+        this.fx.sparks(x, y, 0x7ef4ff, 5);
+      }
       if (q < 0.34) {
         const n = 1 + Math.floor(Math.random() * 2);
         for (let i = 0; i < n; i++) this.spawnPickup('scrap', x, y + 6, 1);
@@ -1986,9 +2052,11 @@ export class GameScene extends Phaser.Scene {
       this.fx.text(pl.x, pl.y - 22, 'CLANG!', '#b9c5d9');
       this.fx.ring(pl.x, pl.y - 7, 2, 0xb9c5d9, 240);
       this.bullets.clearEnemy(pl.x, pl.y - 7, 30);
+      if (pl.combos.has('porcupine')) this.spikes(pl.x, pl.y - 7);
       return;
     }
     pl.damage(n);
+    if (pl.items.includes('thorns')) this.spikes(pl.x, pl.y - 7);
     for (const o of this.enemies) if (!o.dead && !o.def.boss && o.type !== 'pylon') o.hopT = 0.35; // they got you: a little victory hop
     if (this.boss) this.bossHurt = true;
     if (pl.hp <= 0 && pl.items.includes('battery') && !this.batteryUsed) {
@@ -2008,6 +2076,68 @@ export class GameScene extends Phaser.Scene {
     const u = this.ui;
     if (u) u.hurtFlash();
     if (pl.hp <= 0) this.gameOver();
+  }
+
+  // Spike Plating: a ring of spikes from the player
+  spikes(x: number, y: number) {
+    const a0 = Math.random() * TAU;
+    for (let i = 0; i < 12; i++)
+      this.bullets.fire({
+        x,
+        y,
+        angle: a0 + (i * TAU) / 12,
+        speed: 240,
+        kind: 'shard',
+        friendly: true,
+        dmg: 12 * this.player.dmgMul,
+        life: 0.8,
+        pierce: 1,
+      });
+    this.fx.ring(x, y, 2.4, 0xb9c5d9, 240);
+  }
+  // Lightning Rod: a perfect reload zaps the nearest enemies, one after another
+  rodZap(n: number) {
+    const pl = this.player;
+    let tgt: Enemy | null = null,
+      best = 200 * 200;
+    for (const o of this.enemies) {
+      if (o.dead || !o.live) continue;
+      const d = (o.x - pl.x) ** 2 + (o.y - pl.y) ** 2;
+      if (d < best) {
+        best = d;
+        tgt = o;
+      }
+    }
+    if (!tgt) return;
+    this.fx.lightning(pl.x, pl.y - 7, tgt.x, tgt.y - tgt.oy);
+    sfx('zap');
+    const seen = [tgt];
+    this.hitEnemy(tgt, 16 * pl.dmgMul, null, true);
+    if (n > 1) this.chainFrom(tgt, n - 1, 14 * pl.dmgMul, seen);
+  }
+  // Air Strike gadget: five bombs on one spot, one after another
+  airStrike(x: number, y: number) {
+    const pl = this.player;
+    this.fx.ring(x, y, 4, 0xff9a3c, 500, 3.6);
+    for (let i = 0; i < 5; i++)
+      this.time.delayedCall(320 + i * 150, () => {
+        if (this.over) return;
+        const a = Math.random() * TAU,
+          d = i ? 8 + Math.random() * 22 : 0;
+        this.explode(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, 30, 26 * pl.dmgMul, true, null);
+        this.fx.shake(120, 0.006);
+      });
+  }
+  // Big Red Button gadget: every enemy in the room goes off like a small bomb
+  bigRed() {
+    const pl = this.player;
+    let i = 0;
+    for (const e of this.enemies.slice()) {
+      if (e.dead || !e.live) continue;
+      this.time.delayedCall(40 * i++, () => {
+        if (!this.over && !e.dead) this.explode(e.x, e.y - e.oy, 24, 24 * pl.dmgMul, true, null);
+      });
+    }
   }
 
   empBlast(x: number, y: number) {
@@ -2355,6 +2485,9 @@ export class GameScene extends Phaser.Scene {
     if (r.depth >= 3 || f >= 2) types.push('miner');
     if (f >= 2) types.push('guard');
     if (f >= 3 || (f >= 2 && r.depth >= 3)) types.push('flick');
+    if (r.depth >= 3 || f >= 2) types.push('buzz');
+    if (f >= 2) types.push('snatch');
+    if (f >= 3 || (f >= 2 && r.depth >= 3)) types.push('mend');
     // Each level has its own roster, so no two levels fight the same mix.
     const local = types.filter((t) => this.roster.includes(t));
     if (local.length >= 2) types = local;

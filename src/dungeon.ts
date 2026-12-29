@@ -126,6 +126,7 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
     H = GH * CH;
   const grid = new Uint8Array(W * H);
   const pit = new Uint8Array(W * H); // 1 = a hole in the floor. You fall in unless you roll across.
+  const ice = new Uint8Array(W * H); // 1 = a sheet of ice (Cold Storage only). You slide on it.
   const set = (x: number, y: number, v: number) => {
     if (x >= 0 && y >= 0 && x < W && y < H) grid[y * W + x] = v;
   };
@@ -276,6 +277,19 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
             }
         if (cut) for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) pit[ty * W + tx] = 0;
       }
+      // Cold Storage: a few round sheets of ice per room. Only the ice is slippery, the bare floor grips.
+      if (kind === 'ice') {
+        const sheets = 2 + Math.floor(rng() * 3);
+        for (let n = 0; n < sheets; n++) {
+          const cx = x + 2 + rng() * (w - 4),
+            cy = y + 2 + rng() * (h - 4),
+            rx = 2 + rng() * 2.5,
+            ry = 1.6 + rng() * 1.8;
+          for (let ty = y; ty < y + h; ty++)
+            for (let tx = x; tx < x + w; tx++)
+              if (((tx + 0.5 - cx) / rx) ** 2 + ((ty + 0.5 - cy) / ry) ** 2 <= 1) ice[ty * W + tx] = 1;
+        }
+      }
       // layout 4 has no pillars: it gets two conveyor belts running opposite ways
       if (t === 4 && h >= 9 && w >= 10)
         r.belts = [
@@ -349,5 +363,7 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
     }
   }
 
-  return { W, H, grid, pit, rooms, CW, CH, GW, GH };
+  // ice only lies on open floor: never on a wall, a pillar or a hole
+  for (let i = 0; i < W * H; i++) if (ice[i] && (grid[i] !== 1 || pit[i])) ice[i] = 0;
+  return { W, H, grid, pit, ice, rooms, CW, CH, GW, GH };
 }

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { castBeam, drawBeam, flashBeam } from './beams.js';
 // The player: movement, dodge roll, guns, items and combos.
 import { rollToPointer } from './keys.js';
 import { ITEMS as ITEM_DEFS, GUNS, COMBOS, WILD_POOL, D } from './data.js';
@@ -38,6 +39,9 @@ const FLASH_TINT: Record<string, number> = {
   orb: 0x7ef4ff,
   hole: 0xa060ff,
   coin: 0xf5b680,
+  blast: 0x8cf08a,
+  ball: 0xb9a4ff,
+  laser: 0xff5a6a,
 };
 const NO_BOUNCE: Record<string, number> = {
   gust: 1,
@@ -80,6 +84,23 @@ export class Player {
   speed!: number;
   fireMul!: number;
   hover!: boolean;
+  /** shots of a burst still to come, and the wait before the next one */
+  burstLeft = 0;
+  burstCd = 0;
+  burstFree = false;
+  cleats = false;
+  echo = false;
+  echoN = 0;
+  /** Guard Saw blades circling the player */
+  saws = 0;
+  sawSprs: Phaser.GameObjects.Image[] = [];
+  /** Adrenaline Pump: seconds of speed left */
+  rushT = 0;
+  lowHp = false;
+  burstCharge = 0;
+  /** how long a held laser stays drawn after its last tick */
+  beamT = 0;
+  beamLook = { range: 0, bounces: 0, color: 0xffffff, width: 1 };
   /** the flame under the Rocket Boosters, made the first time you hover */
   jet?: Phaser.GameObjects.Image;
   jetT = 0;
@@ -309,7 +330,11 @@ export class Player {
 
   recalc() {
     const it = (id: string) => this.items.includes(id);
-    this.dmgMul = (it('hotloads') ? 1.2 : 1) * (it('goldgear') ? 1.35 : 1) * (it('bigbore') ? 1.25 : 1);
+    this.dmgMul =
+      (it('hotloads') ? 1.2 : 1) *
+      (it('goldgear') ? 1.35 : 1) *
+      (it('bigbore') ? 1.25 : 1) *
+      (it('laststand') && this.hp <= 2 ? 1.5 : 1);
     // bullet upgrades
     this.mods = {
       drill: it('drilltips'),
@@ -328,8 +353,12 @@ export class Player {
     };
     this.magpie = it('magpie');
     this.hover = it('boosters');
-    this.fireMul = (it('overclock') ? 1.2 : 1) * (it('goldgear') ? 1.35 : 1);
-    this.speed = 112 * (it('boots') ? 1.12 : 1);
+    const rush = this.rushT > 0;
+    this.fireMul = (it('overclock') ? 1.2 : 1) * (it('goldgear') ? 1.35 : 1) * (rush ? 1.3 : 1);
+    this.speed = 112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1);
+    this.cleats = it('cleats');
+    this.echo = it('echo');
+    this.saws = it('guardsaw') ? (this.combos.has('buzzcut') ? 2 : 1) : 0;
     this.rollCd = it('boots') ? 0.06 : 0.16;
     const C = this.combos;
     this.reloadMul = (it('loader') ? 0.7 : 1) * (C.has('hair') ? 0.75 : 1);
@@ -480,7 +509,7 @@ export class Player {
       sfx('deny');
       return;
     }
-    if ((id === 'storm' || id === 'cryo') && !sc.enemies.some((e) => !e.dead && e.live)) {
+    if ((id === 'storm' || id === 'cryo' || id === 'bigred') && !sc.enemies.some((e) => !e.dead && e.live)) {
       sc.toast('No enemies here');
       sfx('deny');
       return;
@@ -531,10 +560,69 @@ export class Player {
     }
     if (id === 'mirror') sc.mirrorShots();
     if (id === 'storm') sc.scrapStorm();
+    if (id === 'airstrike') {
+      const far = sc.inp.usingPad;
+      sc.airStrike(
+        far ? this.x + Math.cos(this.aim) * 90 : sc.inp.aimX,
+        far ? this.y + Math.sin(this.aim) * 90 : sc.inp.aimY,
+      );
+    }
+    if (id === 'bigred') sc.bigRed();
     if (id === 'cryo') {
       for (const e of sc.enemies) if (!e.dead && e.live) sc.freezeEnemy(e);
       sc.fx.ring(this.x, this.y - 7, 7, 0x9fdcff, 500);
     }
+  }
+  /** Adrenaline Pump: a kill starts (or tops up) three seconds of speed. */
+  rush() {
+    const was = this.rushT > 0;
+    this.rushT = 3;
+    if (!was) {
+      this.recalc();
+      this.scene.fx.text(this.x, this.y - 24, 'RUSH!', '#ff7aa8');
+    }
+  }
+  /** Things that run every frame for the items you carry. */
+  itemTick(dt: number) {
+    const sc = this.scene;
+    if (this.rushT > 0) {
+      this.rushT -= dt;
+      if (this.rushT <= 0) this.recalc();
+      else if (Math.random() < dt * 14) sc.fx.sparks(this.x, this.y - 2, 0xff7aa8, 1);
+    }
+    const low = this.hp <= 2;
+    if (low !== this.lowHp) {
+      this.lowHp = low;
+      this.recalc();
+      if (low && this.items.includes('laststand')) sc.fx.text(this.x, this.y - 24, 'LAST STAND', '#ff4d8d', 10);
+    }
+    // Afterburner: the roll lights up whatever it passes
+    if (this.rolling && this.items.includes('afterburn')) {
+      if (Math.random() < dt * 40) sc.fx.sparks(this.x, this.y - 3, Math.random() < 0.5 ? 0xff9a3c : 0xffe08a, 1);
+      for (const e of sc.enemies) {
+        if (e.dead || !e.live || Math.hypot(e.x - this.x, e.y - this.y) > e.r + 16) continue;
+        e.burnT = Math.max(e.burnT, this.combos.has('napalm') ? 6 : 3);
+      }
+    }
+    // Guard Saw: blades that circle the player
+    while (this.sawSprs.length > this.saws) this.sawSprs.pop()!.destroy();
+    while (this.sawSprs.length < this.saws)
+      this.sawSprs.push(sc.add.image(this.x, this.y, 'atlas', 'b_disc').setTint(0xdfe8f5).setScale(1.15));
+    const now = sc.time.now;
+    this.sawSprs.forEach((spr, i) => {
+      const a = now / 300 + (i * Math.PI * 2) / this.sawSprs.length,
+        sx = this.x + Math.cos(a) * 26,
+        sy = this.y - 7 + Math.sin(a) * 19;
+      spr.setPosition(sx, sy).setDepth(sy + 8);
+      spr.rotation = now / 40;
+      for (const e of sc.enemies) {
+        if (e.dead || !e.live || now - (e.sawAt || 0) < 300) continue;
+        if (Math.hypot(e.x - sx, e.y - e.oy - sy) > e.r + 6) continue;
+        e.sawAt = now;
+        sc.hitEnemy(e, 8 * this.dmgMul, null);
+        sc.fx.sparks(sx, sy, 0xffe08a, 3);
+      }
+    });
   }
   checkCombos() {
     for (const [id, c] of Object.entries(COMBOS)) {
@@ -741,8 +829,8 @@ export class Player {
         this.rollCdT = this.rollCd;
       }
     } else {
-      // starts and stops almost at once. On the frozen level (Cold Storage) you slide instead, unless you hover.
-      const k = 1 - Math.exp(-dt * (sc.theme.kind === 'ice' && !this.hover ? 4.5 : 70));
+      // starts and stops almost at once. On a sheet of ice (Cold Storage) you slide instead, unless you hover.
+      const k = 1 - Math.exp(-dt * (!this.hover && !this.cleats && sc.iceAt(this.x, this.y - 2) ? 4.5 : 70));
       // just climbed out of a hole: a short pause, so a held key does not walk you straight back in
       const go = this.lockT > 0 ? 0 : 1;
       if (this.lockT > 0) this.lockT -= dt;
@@ -783,6 +871,7 @@ export class Player {
           this.reloadT = 0;
           this.finishReload();
           this.hotClip = true;
+          if (this.items.includes('rod')) sc.rodZap(this.combos.has('conductor') ? 6 : 3);
           sfx('perfect');
           sc.fx.text(this.x, this.y - 24, 'PERFECT!', '#ffd76a', 10);
           sc.fx.ring(this.x, this.y - 7, 1.6, 0xffd76a, 240);
@@ -817,7 +906,31 @@ export class Player {
         }
       } else if (inp.fire && !this.rolling) this.tryFire(0);
     } else if (inp.fire && !this.rolling) this.tryFire(0);
+    // the rest of a burst follows by itself
+    if (this.burstLeft > 0) {
+      this.burstCd -= dt;
+      if (this.rolling || this.gun !== g) this.burstLeft = 0;
+      else if (this.burstCd <= 0) {
+        this.burstLeft--;
+        this.burstCd = 0.075;
+        this.burstFree = true;
+        this.tryFire(this.burstCharge);
+      }
+    }
+    if (this.beamT > 0) {
+      this.beamT -= dt;
+      const L = this.beamLook,
+        a = this.aim;
+      const segs = castBeam(sc, this.x + Math.cos(a) * 3, this.y - 6 + Math.sin(a) * 3, a, {
+        range: L.range,
+        bounces: L.bounces,
+        dmg: 0,
+        width: L.width,
+      });
+      drawBeam(sc.laserG, segs, L.color, L.width * (0.85 + 0.3 * Math.random()), Math.min(1, this.beamT / 0.05));
+    }
     if (inp.emp) this.useEmp();
+    this.itemTick(dt);
 
     this.draw(dt);
   }
@@ -845,8 +958,11 @@ export class Player {
       g = this.gun,
       def = GUNS[g.id],
       C = this.combos;
-    if (this.fireCd > 0 || this.reloadT > 0 || g.out) return;
-    if (g.clip <= 0) {
+    // the second and third shot of a burst are part of the same pull: no clip, no waiting
+    const free = this.burstFree;
+    this.burstFree = false;
+    if (!free && (this.fireCd > 0 || this.reloadT > 0 || g.out)) return;
+    if (!free && g.clip <= 0) {
       if (g.ammo > 0) {
         // an empty clip waits for a fresh click (sticks and thumbs reload by themselves)
         if (sc.inp.fireJust || sc.inp.usingPad) this.startReload();
@@ -883,7 +999,21 @@ export class Player {
           break;
         }
     }
-    if (this.odT <= 0) g.clip--;
+    if (this.odT <= 0 && !free) g.clip--;
+    if (!free) {
+      this.burstCharge = charge;
+      if (def.burst) {
+        this.burstLeft = def.burst - 1;
+        this.burstCd = 0.075;
+      }
+      // Echo Chamber: every fifth shot goes off a second time
+      if (this.echo && !def.orbit && ++this.echoN >= 5) {
+        this.echoN = 0;
+        this.burstLeft++;
+        this.burstCd = Math.min(this.burstCd || 0.09, 0.09);
+        sc.fx.text(this.x, this.y - 24, 'ECHO', '#7ef4ff');
+      }
+    }
     if (def.costScrap) this.scrap -= def.costScrap;
     this.fireCd = def.delay / 1000 / this.fireMul / (this.odT > 0 ? 2 : 1);
 
@@ -939,6 +1069,10 @@ export class Player {
       spread = src.spread,
       dmgMul = this.dmgMul * (this.hotClip ? 1.25 : 1) * (dice ? 2 : 1) * (1 + 0.25 * (g.lvl || 0)),
       rangeMul = 1;
+    if (id === 'prism' && C.has('rainbow')) {
+      count = 7;
+      spread = 56;
+    }
     const mode = src.charge ? src.chargeMode || 'steam' : null;
     if (mode === 'steam') {
       count = 4 + Math.round(10 * c);
@@ -971,6 +1105,37 @@ export class Player {
     // counted per pull of the trigger, not per pellet
     const bombShot = M.bomb && plain && (this.bombN = (this.bombN || 0) + 1) % 5 === 0;
     const luckyShot = M.lucky && plain && Math.random() < 1 / 6;
+    if (src.beam) {
+      // lasers: no bullets, a line that hits at once. Bullet upgrades that make sense for light still count.
+      const fan = (spread * Math.PI) / 180,
+        color = FLASH_TINT[src.kind] || 0x7ef4ff,
+        width = (src.beam === 'hold' ? 1.5 : 2) * (M.bore ? 1.5 : 1) * (this.hot || this.hotClip ? 1.3 : 1);
+      for (let i = 0; i < count; i++) {
+        const a = a0 + (count > 1 ? (i / (count - 1) - 0.5) * fan : 0);
+        if (free && src.beam === 'hold') continue;
+        const segs = castBeam(sc, bx, by, a, {
+          range: src.range * rangeMul,
+          bounces: (src.bounce || 0) + (this.grease ? 1 : 0) + (id === 'mlaser' && C.has('hall') ? 3 : 0),
+          dmg: src.dmg * dmgMul * (M.heavy ? 1.15 : 1) * (crit ? 7 : 1),
+          width,
+          burn: M.sauce || (id === 'cutter' && C.has('weld')) ? 2 : 0,
+          quiet: src.beam === 'hold',
+        });
+        if (src.beam === 'pulse') flashBeam(sc, segs, color, width);
+        else {
+          // a held beam is redrawn every frame from the hand (see update), so it never flickers between ticks
+          this.beamT = 0.1;
+          this.beamLook = {
+            range: src.range * rangeMul,
+            bounces: (src.bounce || 0) + (this.grease ? 1 : 0),
+            color,
+            width,
+          };
+          for (const s of segs) if (Math.random() < 0.5) sc.fx.sparks(s.x2, s.y2, color, 1);
+        }
+      }
+      count = 0;
+    }
     for (let i = 0; i < count; i++) {
       let a = a0;
       const sp = (spread * Math.PI) / 180;
@@ -1021,6 +1186,14 @@ export class Player {
         }
       }
       if (id === 'trick') o.tint = 0xb8ffb0;
+      if (id === 'ball') {
+        o.scale = 1.7;
+        if (C.has('thunder')) o.chain = 7;
+      }
+      if (id === 'pulse' && C.has('overload')) {
+        o.explode = 14;
+        o.exDmg = o.dmg * 0.6;
+      }
       if (id === 'blower' && C.has('tailwind')) {
         o.burn = 3;
         o.tint = 0xff9a3c;

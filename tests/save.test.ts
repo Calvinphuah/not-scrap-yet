@@ -27,7 +27,7 @@ function sample(): { floor: number; carry: Record<string, unknown> } {
         gadgetCd: 0,
         gadget2: { id: 'blink', cd: 3, max: 8 },
         claimed: ['boosters', 'heartcell'],
-        bossOrder: ['boss', 'boss2', 'boss4', 'boss5', 'boss6'],
+        bossOrder: ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7'],
         shopSeen: ['scatter', 'boosters'],
       },
     }),

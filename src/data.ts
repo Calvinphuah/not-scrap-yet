@@ -732,6 +732,113 @@ export const WILD_POOL = [
   'lucky7',
 ];
 
+// ---- lasers and blasters
+Object.assign(GUNS, {
+  pulse: {
+    name: 'Pulse Blaster',
+    rarity: 'common',
+    desc: 'Three plasma bolts for every pull of the trigger.',
+    delay: 430,
+    clip: 9,
+    reload: 1000,
+    ammo: 150,
+    count: 1,
+    spread: 4,
+    speed: 340,
+    dmg: 6.5,
+    range: 280,
+    kind: 'blast',
+    kick: 2,
+    shake: 0.002,
+    snd: 'smg',
+    len: 11,
+    burst: 3,
+  },
+  mlaser: {
+    name: 'Mirror Laser',
+    rarity: 'rare',
+    desc: 'A laser pulse. It bounces off walls three times.',
+    delay: 400,
+    clip: 8,
+    reload: 1300,
+    ammo: 104,
+    count: 1,
+    spread: 0,
+    speed: 600,
+    dmg: 15,
+    range: 520,
+    kind: 'arc',
+    kick: 2,
+    shake: 0.003,
+    snd: 'rail',
+    len: 13,
+    beam: 'pulse',
+    bounce: 3,
+  },
+  cutter: {
+    name: 'Cutting Laser',
+    rarity: 'epic',
+    desc: 'A steady beam. It cuts through every enemy in the line.',
+    delay: 50,
+    clip: 90,
+    reload: 1500,
+    ammo: 720,
+    count: 1,
+    spread: 0,
+    speed: 600,
+    dmg: 2.6,
+    range: 250,
+    kind: 'laser',
+    kick: 0,
+    shake: 0.0006,
+    snd: 'zap',
+    len: 13,
+    beam: 'hold',
+  },
+  ball: {
+    name: 'Ball Lightning',
+    rarity: 'epic',
+    desc: 'A slow ball. It rolls through everything and zaps what is near.',
+    delay: 900,
+    clip: 3,
+    reload: 1700,
+    ammo: 36,
+    count: 1,
+    spread: 0,
+    speed: 105,
+    dmg: 16,
+    range: 360,
+    kind: 'ball',
+    kick: 4,
+    shake: 0.004,
+    snd: 'zap',
+    len: 12,
+    pierce: 99,
+    chain: 3,
+  },
+  prism: {
+    name: 'Prism Cannon',
+    rarity: 'legendary',
+    desc: 'Splits into five lasers. Each one bounces once.',
+    delay: 520,
+    clip: 6,
+    reload: 1600,
+    ammo: 72,
+    count: 5,
+    spread: 44,
+    speed: 600,
+    dmg: 20,
+    range: 420,
+    kind: 'sun',
+    kick: 5,
+    shake: 0.008,
+    snd: 'sun',
+    len: 13,
+    beam: 'pulse',
+    bounce: 1,
+  },
+} satisfies Record<string, GunDef>);
+
 export const ITEMS: Record<string, ItemDef> = {
   // gadgets: you hold one at a time and trigger it with a key. `cd` is the recharge in seconds.
   cryo: { name: 'Cryo Bomb', rarity: 'common', desc: 'Gadget. Freezes every enemy in the room.', use: true, cd: 30 },
@@ -900,6 +1007,47 @@ export const COMBOS: Record<string, ComboDef> = {
   odds: { name: 'Loaded Odds', req: ['dice', 'luckycog'], desc: 'Loaded Dice hit 1 shot in 3.' },
 };
 
+// ---- more items
+Object.assign(ITEMS, {
+  airstrike: { name: 'Air Strike', rarity: 'rare', desc: 'Gadget. Five bombs fall where you aim.', use: true, cd: 24 },
+  bigred: {
+    name: 'Big Red Button',
+    rarity: 'epic',
+    desc: 'Gadget. Every enemy in the room blows up a little.',
+    use: true,
+    cd: 36,
+  },
+  thorns: { name: 'Spike Plating', rarity: 'common', desc: 'When you are hit, spikes fly out all around you.' },
+  cleats: {
+    name: 'Ice Cleats',
+    rarity: 'common',
+    desc: 'You never slip on ice. Chilled and frozen enemies take 30% more damage.',
+  },
+  party: { name: 'Party Popper', rarity: 'common', desc: 'Every crate you break drops scrap.' },
+  afterburn: { name: 'Afterburner', rarity: 'rare', desc: 'Your roll sets fire to enemies you pass.' },
+  powderkeg: { name: 'Powder Keg', rarity: 'rare', desc: 'Enemies you kill blow up and hurt the ones next to them.' },
+  rod: { name: 'Lightning Rod', rarity: 'rare', desc: 'A perfect reload zaps the three nearest enemies.' },
+  adrenaline: { name: 'Adrenaline Pump', rarity: 'rare', desc: 'A kill makes you run and shoot faster for 3 seconds.' },
+  laststand: { name: 'Last Stand', rarity: 'rare', desc: 'On your last heart you deal 50% more damage.' },
+  echo: { name: 'Echo Chamber', rarity: 'epic', desc: 'Every fifth shot fires twice.' },
+  guardsaw: { name: 'Guard Saw', rarity: 'epic', desc: 'A saw blade circles you and cuts what it touches.' },
+  lens: { name: 'Slow Lens', rarity: 'epic', desc: 'Rolling through an enemy shot slows time for a moment.' },
+} satisfies Record<string, ItemDef>);
+
+Object.assign(COMBOS, {
+  hall: { name: 'Hall of Mirrors', req: ['mlaser', 'grease'], desc: 'Mirror Laser bounces 3 more times.' },
+  weld: { name: 'Welding Torch', req: ['cutter', 'ember'], desc: 'Cutting Laser sets enemies on fire.' },
+  thunder: { name: 'Thunderhead', req: ['ball', 'arc'], desc: 'Ball Lightning zaps 7 enemies at once.' },
+  overload: { name: 'Overload', req: ['pulse', 'overclock'], desc: 'Pulse Blaster bolts burst on hit.' },
+  rainbow: { name: 'Rainbow', req: ['prism', 'sunbeam'], desc: 'Prism Cannon fires 7 lasers.' },
+  reaction: { name: 'Chain Reaction', req: ['powderkeg', 'bombtips'], desc: 'Kill blasts are twice as big.' },
+  buzzcut: { name: 'Buzz Cut', req: ['guardsaw', 'sawdisc'], desc: 'A second saw circles you.' },
+  conductor: { name: 'Conductor', req: ['rod', 'tesla'], desc: 'A perfect reload zaps six enemies.' },
+  porcupine: { name: 'Porcupine', req: ['thorns', 'lid'], desc: 'Pot Lid blocks throw spikes too.' },
+  bullettime: { name: 'Bullet Time', req: ['lens', 'stopwatch'], desc: 'Slow Lens lasts twice as long.' },
+  napalm: { name: 'Napalm', req: ['afterburn', 'hotsauce'], desc: 'Roll fire burns twice as long.' },
+} satisfies Record<string, ComboDef>);
+
 export function itemName(id: string) {
   return (GUNS[id] || ITEMS[id]).name;
 }
@@ -954,6 +1102,19 @@ export const ENEMIES: Record<string, EnemyDef> = {
     oy: 9,
     fly: true,
   },
+  buzz: {
+    name: 'Buzzbomb',
+    hp: 9,
+    speed: 72,
+    r: 5,
+    cost: 2,
+    scrap: [1, 2],
+    frames: ['buzz0', 'buzz1'],
+    oy: 12,
+    fly: true,
+  },
+  snatch: { name: 'Snatcher', hp: 20, speed: 66, r: 5, cost: 2, scrap: [1, 2], frames: ['snatch0', 'snatch1'], oy: 5 },
+  mend: { name: 'Mender', hp: 30, speed: 34, r: 6, cost: 3, scrap: [2, 4], frames: ['mend0', 'mend1'], oy: 7 },
   pylon: { name: 'Shield Pylon', hp: 34, speed: 0, r: 8, cost: 99, scrap: [0, 0], frames: ['spr0', 'spr1'], oy: 6 },
   boss: {
     name: 'The Foreman',
@@ -1017,6 +1178,19 @@ export const ENEMIES: Record<string, EnemyDef> = {
     cost: 99,
     scrap: [42, 50],
     frames: ['stamp0', 'stamp1'],
+    oy: 18,
+    boss: true,
+  },
+  boss7: {
+    name: 'The Welder',
+    title: 'It seals every way out',
+    dead: 'WELDER SWITCHED OFF',
+    hp: 700,
+    speed: 14,
+    r: 18,
+    cost: 99,
+    scrap: [42, 50],
+    frames: ['weld0', 'weld1'],
     oy: 18,
     boss: true,
   },
@@ -1129,7 +1303,7 @@ export const THEMES: ThemeDef[] = [
     wall: 0xb8d8ff,
     lamp: 0x9ad8ff,
     kind: 'ice',
-    note: 'The floor is frozen. You slide.',
+    note: 'Sheets of ice on the floor. You slide on them.',
     must: ['sprinkler', 'lancer'],
   }, // cold storage
   {
@@ -1142,7 +1316,7 @@ export const THEMES: ThemeDef[] = [
   }, // core gate
 ];
 // Levels 1 to 4 each get a different boss, in an order that is shuffled for every run. The Warden always holds level 5.
-export const BOSS_POOL = ['boss', 'boss2', 'boss4', 'boss5', 'boss6']; // four of these five guard levels 1 to 4, in a new order every run
+export const BOSS_POOL = ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7']; // four of these six guard levels 1 to 4, in a new order every run
 export function newBossOrder() {
   const o = BOSS_POOL.slice();
   for (let i = o.length - 1; i > 0; i--) {

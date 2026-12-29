@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { castBeam, distToSeg, drawBeam } from './beams.js';
 // Enemies and the boss. Each type has a small state machine.
 import { ENEMIES, D, TILE } from './data.js';
 import { sfx } from './audio.js';
@@ -10,6 +11,9 @@ const BOX: Record<string, [number, number]> = {
   boss6: [15, 10],
   pylon: [6, 5],
   scuttler: [5, 4],
+  buzz: [4, 3],
+  snatch: [4, 3],
+  mend: [5, 4],
   drone: [5, 4],
   spitter: [6, 5],
   boiler: [7, 5],
@@ -27,11 +31,15 @@ const BOX: Record<string, [number, number]> = {
   boss3: [15, 10],
   boss4: [16, 10],
   boss5: [15, 10],
+  boss7: [15, 10],
 };
 export const ENEMY_TINT: Record<string, number> = {
   boss6: 0x8f9a4a,
   pylon: 0x7ef4ff,
   scuttler: 0xd4503f,
+  buzz: 0xd4503f,
+  snatch: 0x8f9a4a,
+  mend: 0x8cf08a,
   drone: 0x8492ab,
   spitter: 0x8c5cc4,
   boiler: 0xd4824a,
@@ -49,6 +57,7 @@ export const ENEMY_TINT: Record<string, number> = {
   boss3: 0x8492ab,
   boss4: 0xffd76a,
   boss5: 0xd4503f,
+  boss7: 0xff6a3c,
 };
 
 export function spawnEnemy(sc: GameScene, type: string, x: number, y: number, elite?: boolean) {
@@ -527,6 +536,106 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
         }
         break;
       }
+      case 'buzz': {
+        // a flying bomb: it weaves in fast and goes off next to you. Shoot it first and it blows up its friends.
+        if (e.st === 'move') {
+          const wob = Math.sin(e.t * 6 + e.spin) * 0.7;
+          mvx = (dx / dist - (dy / dist) * wob) * e.speed;
+          mvy = (dy / dist + (dx / dist) * wob) * e.speed;
+          if (dist < 24) {
+            e.st = 'fuse';
+            e.timer = 0.42;
+            sfx('charge');
+          }
+        } else {
+          e.timer -= adt;
+          mvx = (dx / dist) * 20;
+          mvy = (dy / dist) * 20;
+          if (e.timer <= 0) {
+            sc.explode(e.x, e.y - e.oy, 30, 0, false, null);
+            const keep = sc.suppressDrops;
+            sc.suppressDrops = true;
+            sc.killEnemy(e);
+            sc.suppressDrops = keep;
+            return;
+          }
+        }
+        break;
+      }
+      case 'snatch': {
+        // a thief: it grabs a handful of your scrap and runs. Catch it to get the scrap back, with interest.
+        if (e.st === 'move') {
+          const [cx, cy] = sc.chaseDir(e);
+          mvx = cx * e.speed;
+          mvy = cy * e.speed;
+          if (dist < 15 && pl.vulnerable() && pl.scrap > 0) {
+            e.loot = Math.min(pl.scrap, 6 + 2 * sc.floor);
+            pl.scrap -= e.loot;
+            fx.text(pl.x, pl.y - 22, '-' + e.loot + ' scrap', '#ff7aa8', 10);
+            fx.sparks(pl.x, pl.y - 8, 0xf5b680, 8);
+            sfx('deny');
+            e.st = 'flee';
+            e.timer = 6;
+          }
+        } else {
+          e.timer -= adt;
+          // run from the player, sliding along whatever is in the way
+          mvx = (-dx / dist + (-dy / dist) * 0.5 * e.strafe) * e.speed * 1.2;
+          mvy = (-dy / dist + (dx / dist) * 0.5 * e.strafe) * e.speed * 1.2;
+          if (Math.random() < dt * 0.8) e.strafe *= -1;
+          if (Math.random() < dt * 6) fx.dustAt(e.x, e.y, 1);
+          if (e.timer <= 0) {
+            // it got away with the scrap
+            fx.puff(e.x, e.y - e.oy, 0x8f9a4a, 8);
+            fx.text(e.x, e.y - e.oy - 10, 'GOT AWAY', '#ff7aa8');
+            e.loot = 0;
+            const keep = sc.suppressDrops;
+            sc.suppressDrops = true;
+            sc.killEnemy(e);
+            sc.suppressDrops = keep;
+            return;
+          }
+        }
+        break;
+      }
+      case 'mend': {
+        // a medic: it hides behind the others and mends the most damaged one. Deal with it first.
+        if (dist < 100) {
+          mvx = (-dx / dist) * e.speed;
+          mvy = (-dy / dist) * e.speed;
+        } else if (dist > 190) {
+          const [cx, cy] = sc.chaseDir(e);
+          mvx = cx * e.speed;
+          mvy = cy * e.speed;
+        }
+        e.timer -= adt;
+        if (e.timer <= 0) {
+          e.timer = 0.4;
+          let best: Enemy | null = null,
+            worst = 0.98;
+          for (const o of sc.enemies) {
+            if (o === e || o.dead || !o.live || o.def.boss || o.type === 'mend') continue;
+            const share = o.hp / o.maxHp;
+            if (share < worst && Math.hypot(o.x - e.x, o.y - e.y) < 170) {
+              worst = share;
+              best = o;
+            }
+          }
+          e.mate = best;
+          if (best) {
+            best.hp = Math.min(best.maxHp, best.hp + best.maxHp * 0.07);
+            fx.sparks(best.x, best.y - best.oy, 0x8cf08a, 2);
+          }
+        }
+        if (e.mate && (e.mate.dead || e.mate.hp >= e.mate.maxHp)) e.mate = null;
+        if (e.mate) {
+          const m = e.mate,
+            pulse = 0.5 + 0.4 * Math.sin(e.t * 18);
+          sc.laserG.lineStyle(3, 0x8cf08a, 0.25 * pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
+          sc.laserG.lineStyle(1, 0xd8ffd0, 0.9 * pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
+        }
+        break;
+      }
       case 'sprinkler': {
         e.timer -= adt;
         e.kx = 0;
@@ -589,6 +698,13 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
         break;
       case 'boss6':
         stamperAI(sc, e, adt, dist, dx, dy);
+        if (e.st === 'idle' && dist > 80) {
+          mvx = (dx / dist) * e.speed;
+          mvy = (dy / dist) * e.speed;
+        }
+        break;
+      case 'boss7':
+        welderAI(sc, e, adt, dist, dx, dy);
         if (e.st === 'idle' && dist > 80) {
           mvx = (dx / dist) * e.speed;
           mvy = (dy / dist) * e.speed;
@@ -676,7 +792,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
       sc.hitEnemy(e, 14 * pl.dmgMul, null, true);
       if (e.dead) return;
     }
-  } else if (e.frozenT <= 0 && e.bubbleT <= 0 && pl.vulnerable() && !e.air) {
+  } else if (e.frozenT <= 0 && e.bubbleT <= 0 && pl.vulnerable() && !e.air && (e.type !== 'snatch' || pl.scrap <= 0)) {
     const cx = pl.x - e.x,
       cy = pl.y - 6 - (e.y - e.oy),
       rr = e.r + 4;
@@ -684,7 +800,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   }
 
   // draw
-  const telegraph = e.st === 'aim' || e.st === 'fuse';
+  const telegraph = e.st === 'aim' || e.st === 'fuse' || (e.type === 'mend' && !!e.mate);
   let bob = 0;
   if (e.def.fly) bob = Math.sin(e.t * 5) * 1.5;
   if (e.air) bob -= e.air;
@@ -763,6 +879,154 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
 
 // ---------- The Stamper ----------
 // It jumps. While it is in the air you cannot hit it, and its shadow hunts you. Get out from under it.
+// The Welder fights with laser beams. A thin line shows where a beam will be; then it burns.
+// Roll through a beam, outrun it, or stand behind a crate.
+const WELD = 0xff6a3c;
+function weldLine(sc: GameScene, e: Enemy, a: number, hot: boolean) {
+  const segs = castBeam(sc, e.x, e.y - e.oy, a, { range: 560, bounces: 0, dmg: 0, width: 0 });
+  if (!hot) {
+    // the warning: a thin line that flickers faster as the beam gets close
+    const al = 0.4 + 0.4 * Math.abs(Math.sin(e.t * 22));
+    sc.laserG.lineStyle(2, WELD, al);
+    for (const s of segs) sc.laserG.lineBetween(s.x1, s.y1, s.x2, s.y2);
+    return;
+  }
+  drawBeam(sc.laserG, segs, WELD, 3 + Math.random());
+  const pl = sc.player;
+  for (const s of segs) {
+    if (Math.random() < 0.3) sc.fx.sparks(s.x2, s.y2, WELD, 1);
+    if (pl.vulnerable() && distToSeg(pl.x, pl.y - 7, s) < 6) sc.hurtPlayer(1, e.x, e.y);
+  }
+}
+function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
+  const fx = sc.fx,
+    pl = sc.player,
+    phase2 = e.hp < e.maxHp * 0.5;
+  if (phase2 && !e.enraged) {
+    e.enraged = true;
+    fx.ring(e.x, e.y - e.oy, 6, 0xff4d8d, 600);
+    fx.shake(400, 0.012);
+    sfx('boss');
+    sc.toast('The Welder lights a second beam!');
+  }
+  e.timer -= dt;
+  const rest = phase2 ? 0.9 : 1.4;
+  const toIdle = () => {
+    e.st = 'idle';
+    e.timer = rest;
+  };
+  switch (e.st) {
+    case 'intro':
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = 0.6;
+      }
+      break;
+    case 'idle':
+      if (e.timer <= 0) {
+        if (!e.patterns!.length) {
+          e.patterns = ['sweep', 'cross', 'sparks', 'drops'];
+          e.patterns.sort(() => Math.random() - 0.5);
+        }
+        e.st = e.patterns!.pop()!;
+        e.ph = 'warn';
+        e.sub = 0;
+        if (e.st === 'sweep') {
+          // start to one side of the player and sweep across them
+          e.spinDir = Math.random() < 0.5 ? 1 : -1;
+          e.aim = Math.atan2(dy, dx) - 0.95 * e.spinDir;
+          e.n = phase2 ? 2 : 1;
+          e.timer = 0.85;
+          sfx('charge');
+        } else if (e.st === 'cross') {
+          e.aim = Math.atan2(dy, dx);
+          e.n = phase2 ? 4 : 3;
+          e.timer = 0.75;
+          sfx('charge');
+        } else if (e.st === 'sparks') {
+          e.n = phase2 ? 5 : 3;
+          e.spin = Math.random() * TAU;
+        } else {
+          e.n = phase2 ? 7 : 5;
+        }
+      }
+      break;
+    case 'sweep': {
+      const beams = phase2 ? 2 : 1,
+        T = phase2 ? 1.5 : 1.8;
+      if (e.ph === 'warn') {
+        for (let k = 0; k < beams; k++) weldLine(sc, e, e.aim! + k * Math.PI, false);
+        if (e.timer <= 0) {
+          e.ph = 'fire';
+          e.timer = T;
+          sfx('sun');
+          fx.shake(160, 0.006);
+        }
+      } else {
+        e.aim! += ((e.spinDir! * 1.9) / T) * dt;
+        for (let k = 0; k < beams; k++) weldLine(sc, e, e.aim! + k * Math.PI, true);
+        if (e.timer <= 0) {
+          if (--e.n > 0) {
+            // and back the other way
+            e.spinDir! *= -1;
+            e.ph = 'warn';
+            e.timer = 0.6;
+            sfx('charge');
+          } else toIdle();
+        }
+      }
+      break;
+    }
+    case 'cross': {
+      const arms = phase2 ? 6 : 4;
+      if (e.ph === 'warn') {
+        for (let k = 0; k < arms; k++) weldLine(sc, e, e.aim! + (k * TAU) / arms, false);
+        if (e.timer <= 0) {
+          e.ph = 'fire';
+          e.timer = 0.4;
+          sfx('sun');
+          fx.shake(120, 0.005);
+        }
+      } else {
+        for (let k = 0; k < arms; k++) weldLine(sc, e, e.aim! + (k * TAU) / arms, true);
+        if (e.timer <= 0) {
+          if (--e.n > 0) {
+            // the next cross is turned, and one arm points at you again
+            e.aim = Math.atan2(pl.y - e.y, pl.x - e.x) + (e.n % 2 ? Math.PI / arms : 0);
+            e.ph = 'warn';
+            e.timer = phase2 ? 0.6 : 0.7;
+            sfx('charge');
+          } else toIdle();
+        }
+      }
+      break;
+    }
+    case 'sparks':
+      // rings of slow welding sparks, each ring turned a little
+      e.sub! -= dt;
+      if (e.sub! <= 0) {
+        e.sub = 0.55;
+        const n = 14;
+        for (let k = 0; k < n; k++) shoot(sc, e, e.spin + (k * TAU) / n, 74);
+        e.spin += TAU / n / 2;
+        sfx('eshoot');
+        if (--e.n <= 0) toIdle();
+      }
+      break;
+    case 'drops':
+      // blobs of hot metal land where you are standing: keep moving
+      e.sub! -= dt;
+      if (e.sub! <= 0) {
+        e.sub = phase2 ? 0.32 : 0.42;
+        sc.mortar(pl.x + (Math.random() - 0.5) * 24, pl.y - 4 + (Math.random() - 0.5) * 18, 0.75, e);
+        if (--e.n <= 0) toIdle();
+      }
+      break;
+    default:
+      toIdle();
+  }
+}
+
 function stamperAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,

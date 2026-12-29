@@ -59,6 +59,10 @@ export interface GunDef {
   orbit?: number;
   well?: number;
   wild?: boolean;
+  /** a laser instead of bullets: 'hold' is a steady beam while the trigger is down, 'pulse' is one flash a shot */
+  beam?: 'hold' | 'pulse';
+  /** shots per pull of the trigger, fired one after another */
+  burst?: number;
   /** read by Player.tryFire(); no gun in the table sets it at the moment */
 }
 
@@ -177,6 +181,7 @@ export interface Level {
   H: number;
   grid: Uint8Array;
   pit: Uint8Array;
+  ice: Uint8Array;
   rooms: Room[];
   CW: number;
   CH: number;
@@ -367,6 +372,12 @@ export interface Enemy {
   face: number;
   elite?: boolean;
   aura?: Image;
+  /** Guard Saw: when it last cut this enemy */
+  sawAt?: number;
+  /** Snatcher: the scrap it is running off with */
+  loot?: number;
+  /** Mender: the enemy it is mending */
+  mate?: Enemy | null;
   // set by hits and by other enemies
   hopT?: number;
   lastOne?: boolean;

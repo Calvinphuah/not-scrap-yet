@@ -121,3 +121,33 @@ describe('level generator', () => {
     }
   });
 });
+
+describe('ice sheets', () => {
+  it('only Cold Storage (level 4) has ice, and it lies on open floor', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const floor of [1, 2, 3, 4, 5]) {
+        const L = generateFloor(mulberry32(seed * 977 + floor), floor);
+        const n = L.ice.reduce((a, v) => a + v, 0);
+        if (floor !== 4) expect(n).toBe(0);
+        for (let i = 0; i < L.ice.length; i++)
+          if (L.ice[i]) {
+            expect(L.grid[i]).toBe(1);
+            expect(L.pit[i]).toBe(0);
+          }
+      }
+    }
+  });
+  it('Cold Storage has ice, but most of the floor is not ice', () => {
+    let ice = 0,
+      floor = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const L = generateFloor(mulberry32(seed * 31 + 4), 4);
+      for (let i = 0; i < L.ice.length; i++) {
+        if (L.grid[i] === 1) floor++;
+        if (L.ice[i]) ice++;
+      }
+    }
+    expect(ice).toBeGreaterThan(0);
+    expect(ice / floor).toBeLessThan(0.5);
+  });
+});

@@ -402,6 +402,43 @@ function stamper(g: Ctx, f: number) {
   r(g, P.dk2, 19, 3 + y, 6, 4);
   r(g, f ? P.fireHi : P.fire, 20, 2 + y, 4, 3);
 }
+function welder(g: Ctx, f: number) {
+  // tracks
+  r(g, P.dk, 5, 40, 34, 4);
+  r(g, P.steel2, 6, 37, 32, 4);
+  r(g, P.steelHi, 6, 37, 32, 1);
+  for (let i = 0; i < 8; i++) r(g, P.dk3, 8 + i * 4 + (f ? 1 : 0), 39, 2, 2);
+  // two torch arms
+  for (const x of [1, 38]) {
+    r(g, P.steel2, x, 17, 5, 14);
+    r(g, P.steel, x, 17, 4, 13);
+    r(g, P.steelHi, x, 17, 1, 13);
+    r(g, P.amber, x, 29, 5, 2);
+    r(g, P.dk2, x + 1, 31, 3, 3);
+    r(g, f ? P.white : P.cyan, x + 1, 34, 3, 2);
+  }
+  // round body
+  disc(g, P.steel2, 22, 23, 16.5);
+  shadeBall(g, 22, 23, 16.5);
+  r(g, P.steelHi, 12, 10, 9, 2);
+  r(g, P.steelHi, 9, 13, 3, 5);
+  // hazard stripe along the bottom
+  for (let i = 0; i < 7; i++) r(g, i % 2 ? P.dk : P.amber, 10 + i * 3.5, 34, 3.5, 3);
+  // welding mask with one big lens
+  r(g, P.dk3, 7, 15, 30, 15);
+  r(g, P.dk, 8, 16, 28, 13);
+  r(g, P.dk2, 8, 16, 28, 1);
+  disc(g, P.fire2, 22, 22.5, 6.5);
+  disc(g, f ? P.fireHi : P.fire, 22, 22.5, 5);
+  disc(g, f ? P.white : P.fireHi, 22, 22.5, 2.6);
+  r(g, P.white, 19, 19, 2, 2);
+  r(g, P.dk3, 10, 20, 3, 5);
+  r(g, P.dk3, 31, 20, 3, 5);
+  // cap with a warning lamp
+  r(g, P.dk2, 17, 4, 10, 4);
+  r(g, P.steel2, 18, 5, 8, 2);
+  r(g, f ? P.fireHi : P.red, 20, 2, 4, 3);
+}
 function crucible(g: Ctx, f: number) {
   // stubby legs
   r(g, P.dk2, 8, 38, 8, 6);
@@ -1488,6 +1525,8 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('ward1', 44, 44, (g) => warden(g, 1), P.out, true);
   s.add('shred0', 46, 44, (g) => shredder(g, 0), P.out, true);
   s.add('shred1', 46, 44, (g) => shredder(g, 1), P.out, true);
+  s.add('weld0', 44, 45, (g) => welder(g, 0), P.out, true);
+  s.add('weld1', 44, 45, (g) => welder(g, 1), P.out, true);
   s.add('mag0', 44, 45, (g) => magnetBoss(g, 0), P.out, true);
   s.add('mag1', 44, 45, (g) => magnetBoss(g, 1), P.out, true);
   s.add('stamp0', 44, 45, (g) => stamper(g, 0), P.out, true);

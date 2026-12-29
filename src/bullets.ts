@@ -35,6 +35,9 @@ const KIND: Record<string, BulletLook> = {
   sniper: { f: 'b_needle', tint: 0xff8a6a, gs: 0.55, r: 3, rot: true },
   trick: { f: 'b_bolt', tint: 0x8cf08a, gs: 0.5, r: 3.5 },
   gust: { f: 'b_steam', tint: 0xd8f0d0, gs: 0.18, r: 5, grow: true, soft: true },
+  blast: { f: 'b_bolt', tint: 0x6cff9a, gs: 0.5, r: 3 },
+  ball: { f: 'b_orb', tint: 0xb9a4ff, gs: 1, r: 6, spin: 5 },
+  laser: { f: 'b_needle', tint: 0xff5a6a, gs: 0.5, r: 3, rot: true }, // only when a laser gun fires as a partner
   e: { f: 'e_bullet', tint: 0xff2d6d, gs: 0.6, r: 3 },
   ebig: { f: 'e_big', tint: 0xff2d6d, gs: 0.9, r: 5 },
 };
