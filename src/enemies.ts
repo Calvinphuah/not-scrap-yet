@@ -40,6 +40,7 @@ const BOX: Record<string, [number, number]> = {
   boss5: [15, 10],
   boss7: [15, 10],
   boss8: [16, 10],
+  boss9: [16, 12],
 };
 export const ENEMY_TINT: Record<string, number> = {
   boss6: 0x8f9a4a,
@@ -72,6 +73,7 @@ export const ENEMY_TINT: Record<string, number> = {
   boss5: 0xd4503f,
   boss7: 0xff6a3c,
   boss8: 0x7ef4ff,
+  boss9: 0xffd24a,
 };
 
 export function spawnEnemy(sc: GameScene, type: string, x: number, y: number, elite?: boolean) {
@@ -884,6 +886,13 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
           mvy = (dy / dist) * e.speed;
         }
         break;
+      case 'boss9':
+        timekeeperAI(sc, e, adt);
+        if (e.st === 'idle' && dist > 90) {
+          mvx = (dx / dist) * e.speed;
+          mvy = (dy / dist) * e.speed;
+        }
+        break;
       case 'boss8':
         copierAI(sc, e, adt, dist);
         if (e.st === 'idle' && dist > 80) {
@@ -1107,6 +1116,156 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
 // It does what you do. Its volleys take the shape of the gun in your hand, it dashes when you roll,
 // and the steps you just took blow up behind you. A light bar scans the room: roll through it.
 let copyTold = false;
+// The Timekeeper: the factory clock. Its hands sweep the room, it ticks out shots like the numbers on a dial,
+// and it stops its own shots in the air before letting them all go at once.
+function clockHand(sc: GameScene, e: Enemy, a: number, len: number, hot: boolean) {
+  const x1 = e.x,
+    y1 = e.y - e.oy,
+    x2 = x1 + Math.cos(a) * len,
+    y2 = y1 + Math.sin(a) * len,
+    g = sc.laserG;
+  if (!hot) {
+    g.lineStyle(2, 0xff2d55, 0.3 + 0.35 * Math.abs(Math.sin(e.t * 20))).lineBetween(x1, y1, x2, y2);
+    return;
+  }
+  g.lineStyle(8, 0xff2d55, 0.28).lineBetween(x1, y1, x2, y2);
+  g.lineStyle(3, 0xff4d6d, 0.95).lineBetween(x1, y1, x2, y2);
+  g.lineStyle(1, 0xffe0e6, 0.95).lineBetween(x1, y1, x2, y2);
+  if (Math.random() < 0.3) sc.fx.sparks(x2, y2, 0xff4d6d, 1);
+  const pl = sc.player;
+  if (pl.vulnerable() && distToSeg(pl.x, pl.y - 7, { x1, y1, x2, y2 }) < 6) sc.hurtPlayer(1, e.x, e.y);
+}
+function timekeeperAI(sc: GameScene, e: Enemy, dt: number) {
+  const fx = sc.fx,
+    pl = sc.player,
+    hy = e.y - e.oy,
+    phase2 = e.hp < e.maxHp * rage(sc, e);
+  if (phase2 && !e.enraged) {
+    e.enraged = true;
+    e.st = 'idle';
+    e.timer = 1.2;
+    fx.ring(e.x, hy, 6, 0xffd24a, 600);
+    fx.shake(400, 0.012);
+    sfx('boss');
+    sc.toast('The Timekeeper is running fast!');
+    sc.bullets.clearEnemy(e.x, e.y, 9999);
+    e.hung = [];
+  }
+  // shots it has stopped in the air: when their time is up they all fly at where you are now
+  if (e.hung && e.hung.length) {
+    let go = false;
+    for (const h of e.hung) {
+      h.t -= dt;
+      if (h.t <= 0) go = true;
+    }
+    if (go) {
+      for (const h of e.hung)
+        shoot(sc, e, Math.atan2(pl.y - 7 - h.y, pl.x - h.x), 104, 'e', { x: h.x, y: h.y, life: 4 });
+      e.hung = [];
+      sfx('eshoot');
+    }
+  }
+  e.timer -= dt;
+  const rest = phase2 ? 1.0 : 1.5;
+  const done = () => {
+    if (e.timer <= 0) {
+      e.st = 'idle';
+      e.timer = rest;
+    }
+  };
+  switch (e.st) {
+    case 'intro':
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = 0.6;
+      }
+      break;
+    case 'idle':
+      if (e.timer <= 0) {
+        if (!e.patterns!.length) {
+          e.patterns = ['hands', 'tick', 'stop', 'tick', 'hands', 'stop'];
+          e.patterns.sort(() => Math.random() - 0.5);
+        }
+        e.st = e.patterns!.pop()!;
+        e.sub = 0;
+        e.n = 0;
+        if (e.st === 'hands') {
+          // the hands start pointing away from you, and show as thin lines for a moment before they burn
+          e.aim = aimAt(sc, e) + Math.PI * 0.6;
+          e.spin = e.aim + Math.PI;
+          e.strafe = Math.random() < 0.5 ? 1 : -1;
+          e.timer = phase2 ? 6 : 5;
+          sfx('charge');
+        } else if (e.st === 'tick')
+          e.timer = 12; // (it ends when the last shot has gone)
+        else e.timer = phase2 ? 4.2 : 3;
+      }
+      break;
+    case 'hands': {
+      const total = phase2 ? 6 : 5,
+        hot = total - e.timer > 0.9;
+      if (hot) {
+        e.aim! += e.strafe * (phase2 ? 1.3 : 1.05) * dt;
+        e.spin! -= e.strafe * 0.62 * dt;
+      }
+      clockHand(sc, e, e.aim!, 200, hot);
+      clockHand(sc, e, e.spin!, 112, hot);
+      if (phase2) clockHand(sc, e, e.aim! + Math.PI, 112, hot);
+      done();
+      break;
+    }
+    case 'tick': {
+      // one shot for each number on the dial, in order, round and round
+      e.sub! -= dt;
+      if (e.sub! <= 0) {
+        e.sub = phase2 ? 0.1 : 0.13;
+        const laps = phase2 ? 3 : 2,
+          k = e.n!,
+          a = (k % 12) * (TAU / 12) - TAU / 4 + Math.floor(k / 12) * (TAU / 24);
+        shoot(sc, e, a, 78);
+        if (phase2) shoot(sc, e, a + Math.PI, 78);
+        fx.sparks(e.x + Math.cos(a) * 16, hy + Math.sin(a) * 16, 0xffd24a, 1);
+        sfx('tick');
+        e.n = k + 1;
+        if (e.n >= laps * 12) {
+          e.st = 'idle';
+          e.timer = rest;
+        }
+      }
+      break;
+    }
+    case 'stop': {
+      // a fan of shots that stops in the air and hangs there. A moment later they all come for you.
+      e.sub! -= dt;
+      const volleys = phase2 ? 3 : 2;
+      if (e.sub! <= 0 && e.n! < volleys) {
+        e.sub = 1.15;
+        e.n = e.n! + 1;
+        const a0 = aimAt(sc, e),
+          cnt = phase2 ? 9 : 7,
+          v = 170 * sc.bulletMul * 0.9;
+        if (!e.hung) e.hung = [];
+        for (let i = 0; i < cnt; i++) {
+          const a = a0 + (i - (cnt - 1) / 2) * 0.26,
+            d = 70 + (i % 2) * 34,
+            T = d / v,
+            x = e.x + Math.cos(a) * d,
+            y = hy + Math.sin(a) * d;
+          shoot(sc, e, a, 170, 'e', { life: T });
+          // (a shot that barely moves takes its place, so it is seen to hang there)
+          sc.time.delayedCall(T * 1000, () => {
+            if (e.dead || sc.over) return;
+            shoot(sc, e, a, 3, 'e', { x, y, life: 0.95 });
+            e.hung!.push({ x, y, t: 0.95 });
+          });
+        }
+        sfx('eshoot');
+      }
+      done();
+      break;
+    }
+  }
+}
 function copierAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
   const fx = sc.fx,
     pl = sc.player,
@@ -1977,6 +2136,17 @@ function bossIntro(sc: GameScene, e: Enemy) {
       if (tick) {
         fx.sparks(e.x + (step % 2 ? 14 : -14), hy + 6, step % 2 ? 0xffffff : 0x9fdcff, 7);
         if (step % 3 === 0) sfx('tick');
+      }
+      break;
+    case 'boss9': // The Timekeeper winds itself up
+      if (tick && step < 7) {
+        const a = step * (TAU / 6) - TAU / 4;
+        fx.sparks(e.x + Math.cos(a) * 26, hy + Math.sin(a) * 26, 0xffd24a, 3);
+        sfx('tick');
+        if (step === 6) {
+          fx.ring(e.x, hy, 8, 0xffd24a, 500);
+          sfx('charge');
+        }
       }
       break;
     case 'boss8': // The Copier scans you once before it starts

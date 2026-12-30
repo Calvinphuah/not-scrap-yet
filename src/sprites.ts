@@ -697,6 +697,10 @@ export const BARREL = [
 // ---------------------------------------------------------------- guns (pointing right, grip near the left)
 export const GUN_ART: Record<string, string[]> = {
   pinball: ['....hhh.......', '.SSShwhSSSSSSh', '.sssShSsssssss', '.DDD.s........', '.DD...........', '.dd...........'],
+  dart: ['...........r..', '.hhhhhhhhhhrR.', 'SSSSSSSSSSSrR.', '.DDs.......r..', '.DD...........', '.dd...........'],
+  cracker: ['..........y...', '.rrrrrrrrrrz..', 'RRRyRRRyRRRR..', 'RRRRRRRRRRRR..', '.DD...........', '.dd...........'],
+  squall: ['.........aI...', 'hhhhhhhhha.aI.', 'SSSSSSSSa.....', 'sssAAsssa.aI..', '.DD......aI...', '.dd...........'],
+  bigbang: ['....yyyyyy....', '..yyzzwwzzyy..', '.YYzwwwwwwzYY.', '..YYzzwwzzYY..', '....YDDYYY....', '.....dd.......'],
   icefork: ['.........aaI.', 'AAAAAAAAAa...', '2222222AAaaI.', '.44..2...a...', '.DD......aaI.', '.dd..........'],
   dozer: ['..yyyyyyyyyyK.', 'YYYYYYYYYYYYKK', 'DDDDDDDDDDDDKK', 'WXXuuuuuuuuuK.', 'XXZ.DD........', '.ZZ...........'],
   sparkplug: [

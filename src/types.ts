@@ -396,6 +396,8 @@ export interface Enemy {
   born: number;
   face: number;
   elite?: boolean;
+  /** the Timekeeper's shots that have stopped in the air, and when they fly on */
+  hung?: { x: number; y: number; t: number }[];
   /** a boss waits this long, unseen, while its intro card is up */
   hold?: number;
   /** the Orbiter's three orbs, and where a Burster's orb will go off */

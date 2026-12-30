@@ -923,6 +923,54 @@ function copier(g: Ctx, f: number) {
   r(g, P.steel2, 0, 22, 5, 3);
   r(g, P.steel, 0, 22, 5, 1);
 }
+// ---- the Timekeeper: the factory clock on legs, with a bell on top ----
+function timekeeper(g: Ctx, f: number) {
+  // feet and legs
+  r(g, P.dk2, 9, 40, 9, 4);
+  r(g, P.dk2, 26, 40, 9, 4);
+  r(g, P.dk, 9, 40, 9, 1);
+  r(g, P.dk, 26, 40, 9, 1);
+  r(g, P.steel2, 12, 35, 3, 6);
+  r(g, P.steel2, 29, 35, 3, 6);
+  // the bell, and its hammer (it swings)
+  r(g, P.gold2, 17, 1, 10, 5);
+  r(g, P.gold, 18, 1, 8, 3);
+  r(g, P.goldHi, 19, 1, 3, 1);
+  r(g, P.dk, 21, 6, 2, 2);
+  r(g, P.steel2, f ? 28 : 13, 2, 3, 3);
+  // the case: a brass ring around a cream dial
+  disc(g, P.dk, 22, 22, 17);
+  disc(g, P.gold2, 22, 22, 16);
+  disc(g, P.gold, 21.5, 21.5, 15);
+  disc(g, P.dk3, 22, 22, 13);
+  disc(g, P.cream2, 22, 22, 12);
+  disc(g, P.cream, 21.5, 21.5, 10.5);
+  r(g, 'rgba(255,255,255,0.35)', 13, 13, 5, 2);
+  // the twelve marks
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6,
+      big = i % 3 === 0;
+    r(
+      g,
+      big ? P.dk : P.cop2,
+      Math.round(22 + Math.cos(a) * 10 - 0.5),
+      Math.round(22 + Math.sin(a) * 10 - 0.5),
+      big ? 2 : 1,
+      big ? 2 : 1,
+    );
+  }
+  // the hands: the long one ticks on between the two frames
+  r(g, P.dk, 21, 15, 2, 8);
+  if (f) r(g, P.red, 22, 21, 8, 2);
+  else {
+    r(g, P.red, 22, 21, 6, 1);
+    r(g, P.red, 26, 20, 3, 1);
+  }
+  // the eye in the middle
+  disc(g, P.dk, 22, 22, 3.2);
+  disc(g, P.pink, 22, 22, 2.2);
+  r(g, f ? P.white : P.pinkHi, 22, 21, 1, 1);
+}
 // ---- the Scrap King: a heap of old units with a crown on top ----
 function crown(g: Ctx, x: number, y: number) {
   // 16 x 7: a band, three tall points and two short ones, one red stone
@@ -2001,6 +2049,8 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('liftd_on2', 48, 46, (g) => lift(g, true, 1, true), P.out, true);
   s.add('copy0', 44, 44, (g) => copier(g, 0), P.out, true);
   s.add('copy1', 44, 44, (g) => copier(g, 1), P.out, true);
+  s.add('clock0', 44, 44, (g) => timekeeper(g, 0), P.out, true);
+  s.add('clock1', 44, 44, (g) => timekeeper(g, 1), P.out, true);
   s.add('king0', 44, 46, (g) => king(g, 0, true), P.out, true);
   s.add('king1', 44, 46, (g) => king(g, 1, true), P.out, true);
   s.add('kingb0', 44, 46, (g) => king(g, 0, false), P.out, true);
