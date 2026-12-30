@@ -376,7 +376,7 @@ export class UIScene extends Phaser.Scene {
       .setVisible(false);
 
     // controls hint (first room)
-    this.hint = this.add.container(16, H - 122);
+    this.hint = this.add.container(16, 0);
     const U = (a: Action) => keyName(a).toUpperCase();
     // only the four things you need to start. Everything else is on the inventory screen.
     const rows = [
@@ -388,7 +388,9 @@ export class UIScene extends Phaser.Scene {
       [U('book'), 'Collection book'],
     ];
     const hg = this.add.graphics();
-    panel(hg, 0, 0, 330, rows.length * 18 + 16, { alpha: 0.8, border: 0x9c5429 });
+    const hintH = rows.length * 18 + 16;
+    this.hint.y = H - hintH - 16; // always the same gap under it, however many rows there are
+    panel(hg, 0, 0, 330, hintH, { alpha: 0.8, border: 0x9c5429 });
     this.hint.add(hg);
     this.hintRows = [];
     rows.forEach(([k, d], i) => {
