@@ -17,7 +17,8 @@ export type Action =
   | 'full'
   | 'inv'
   | 'gadget'
-  | 'map';
+  | 'map'
+  | 'book';
 type Binds = Record<Action, string>;
 export type RebindResult = 'ok' | 'bad' | 'cancel';
 
@@ -34,6 +35,7 @@ export const ACTIONS: [Action, string][] = [
   ['gadget', 'Use gadget'],
   ['inv', 'Inventory'],
   ['map', 'Map and teleport'],
+  ['book', 'Collection book'],
   ['pause', 'Pause'],
   ['full', 'Full screen'],
 ];
@@ -52,6 +54,7 @@ const DEFAULTS: Binds = {
   inv: 'KeyI',
   gadget: 'Space',
   map: 'Tab',
+  book: 'KeyC',
 };
 // spare keys that also work, unless the player gave that key to something else
 const EXTRA: Partial<Record<Action, string[]>> = {
@@ -67,7 +70,6 @@ const FIXED = [
   'ArrowRight',
   'ArrowUp',
   'ArrowDown',
-  'KeyC',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -123,6 +125,8 @@ refresh();
 
 export const down = (a: Action): boolean => codes(a).some((c) => K.down[c]);
 export const hit = (a: Action): boolean => codes(a).some((c) => K.hit[c]);
+/** True if this key code is the one set for the action. */
+export const isKey = (a: Action, code: string): boolean => codes(a).includes(code);
 export const hitCode = (c: string): boolean => !!K.hit[c];
 export function endFrame(): void {
   K.hit = {};

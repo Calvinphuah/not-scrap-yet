@@ -384,6 +384,7 @@ export class UIScene extends Phaser.Scene {
       [U('roll'), 'Dodge roll'],
       [U('reload'), 'Reload'],
       [U('inv'), 'All controls and your items'],
+      [U('book'), 'Collection book'],
     ];
     const hg = this.add.graphics();
     panel(hg, 0, 0, 330, rows.length * 18 + 16, { alpha: 0.8, border: 0x9c5429 });
@@ -825,7 +826,7 @@ export class UIScene extends Phaser.Scene {
       g = this.bagG;
     g.clear();
     this.resumeT.setText(keyName('inv') + ' or Esc: back      ' + keyName('map') + ': map');
-    this.bookBtnT.setText('C:  ' + bookLine());
+    this.bookBtnT.setText(bookLine());
     this.ctrlLine.setText(
       moveName() +
         ' move    ' +
@@ -958,11 +959,12 @@ export class UIScene extends Phaser.Scene {
     });
   }
   /** Opens the collection book over the inventory. */
-  openBook() {
+  openBook(fromGame = false) {
     if (this.book) return;
     sfx('tick');
     this.book = openBook(this, () => {
       this.book = null;
+      if (fromGame && this.paused) this.setPaused(false);
     });
   }
   setPaused(on: boolean) {
@@ -1179,14 +1181,14 @@ export class UIScene extends Phaser.Scene {
     T(32, 92, 'KEYS', { color: GOLD });
     T(92, 92, 'Click a key, then press the new one.', { color: DIM });
     ACTIONS.forEach(([id, name], i) => {
-      const x = 32 + (i < 7 ? 0 : 252),
-        y = 116 + (i % 7) * 29;
-      T(x, y + 13, name).setOrigin(0, 0.5);
+      const x = 32 + (i < 8 ? 0 : 252),
+        y = 116 + (i % 8) * 25;
+      T(x, y + 12, name).setOrigin(0, 0.5);
       const b = btn(
         x + 132,
         y,
         104,
-        26,
+        23,
         '',
         () => {
           this.grabId = id;
@@ -1503,9 +1505,14 @@ export class UIScene extends Phaser.Scene {
       }
     } else if (this.paused) {
       if (hit('pause') || hit('inv')) this.setPaused(false);
-      else if (hitCode('KeyC')) this.openBook();
+      else if (hit('book')) this.openBook();
     } else if (hit('pause')) this.openMenu();
     else if (hit('inv') && !g.over && !g.leaving) this.setPaused(true);
+    else if (hit('book') && !g.over && !g.leaving) {
+      // straight from the game: the book opens on its own, and closing it goes back to the game
+      this.setPaused(true);
+      this.openBook(true);
+    }
     if (this.paused && !this.setOn && !this.book) {
       const p = this.input.activePointer,
         sl = this.invSlots.find((o) => p.x >= o.x && p.x < o.x + o.w && p.y >= o.y && p.y < o.y + o.h);

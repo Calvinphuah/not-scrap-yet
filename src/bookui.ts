@@ -17,7 +17,7 @@ import {
 } from './data.js';
 import { BOOK_KINDS, book, bookAll, found } from './book.js';
 import type { BookKind } from './book.js';
-import { hitCode } from './keys.js';
+import { hit, hitCode, keyName } from './keys.js';
 import { sfx } from './audio.js';
 import { logoTexture, panel, ptext } from './ptext.js';
 import type { PTextOptions } from './ptext.js';
@@ -250,7 +250,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     update() {
       // the key press that opened the book must not close it again
       if (!open || performance.now() - openedAt < 150) return;
-      if (hitCode('Escape') || hitCode('KeyC')) return close();
+      if (hitCode('Escape') || hit('book') || hit('pause')) return close();
       if (hitCode('Tab')) return setTab(BOOK_KINDS[(BOOK_KINDS.indexOf(kind) + 1) % BOOK_KINDS.length]);
       let to = sel;
       if (hitCode('ArrowLeft')) to--;
@@ -294,5 +294,5 @@ export function bookLine(): string {
     have += book()[k].length;
     all += bookAll(k).length;
   }
-  return 'COLLECTION  ' + have + '/' + all;
+  return keyName('book') + ':  COLLECTION  ' + have + '/' + all;
 }
