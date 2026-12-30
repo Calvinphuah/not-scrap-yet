@@ -188,6 +188,7 @@ export class UIScene extends Phaser.Scene {
   resumeT!: PText;
   pauseC!: Container;
   setOpenBtn!: Rect;
+  mapLegend!: PText;
   bookBtn!: Rect;
   bookBtnT!: PText;
   /** the collection book, while it is open */
@@ -996,6 +997,9 @@ export class UIScene extends Phaser.Scene {
     };
     this.mapHint = T(W - 32, 50, '', { color: DIM }).setOrigin(1, 0.5);
     this.mapMsg = T(W / 2, H - 40, '', { color: GOLD }).setOrigin(0.5);
+    this.mapLegend = T(W / 2 + 10, H - 64, 'You can jump to rooms with this mark.   Dim rooms: clear them first.', {
+      color: '#7ef4ff',
+    }).setOrigin(0.5);
     this.mapG = this.add.graphics();
     c.add(this.mapG);
     this.mapHover = this.add.graphics();
@@ -1051,6 +1055,17 @@ export class UIScene extends Phaser.Scene {
       )
       .setColor(g.activeRoom ? '#ff9abb' : GOLD);
     this.mapCells = [];
+    // the jump mark, next to the line that explains it
+    const mark = (cx: number, cy: number) => {
+      mg.fillStyle(0x0b0e16, 1).fillRect(cx - 7, cy - 7, 14, 14);
+      mg.fillStyle(0x7ef4ff, 1);
+      mg.fillRect(cx - 1, cy - 5, 2, 2)
+        .fillRect(cx - 3, cy - 3, 6, 2)
+        .fillRect(cx - 5, cy - 1, 10, 2);
+      mg.fillRect(cx - 3, cy + 1, 6, 2).fillRect(cx - 1, cy + 3, 2, 2);
+    };
+    this.mapLegend.setVisible(!g.activeRoom);
+    if (!g.activeRoom) mark(this.mapLegend.x - this.mapLegend.width / 2 - 14, this.mapLegend.y);
     mg.fillStyle(0x5a6680, 1);
     for (const r of L.rooms) {
       if (!r.seen) continue;
@@ -1082,7 +1097,9 @@ export class UIScene extends Phaser.Scene {
         y = even(oy + r.cy * ch + 8);
       const kn = r.visited || r.known;
       const col = kn ? ROOM_COL[r.type] : 0x4a5470,
-        done = r.visited && r.state === 'cleared';
+        done = r.visited && r.state === 'cleared',
+        can = this.canJump(r),
+        here = r === g.curRoom;
       if (r === g.curRoom) mg.fillStyle(0xffffff, 1).fillRect(x - 4, y - 4, w + 8, h + 8);
       panel(mg, x, y, w, h, { alpha: 1, fill: !r.visited ? 0x141926 : done ? 0x232b40 : 0x3a2030, border: col });
       // a picture says what the room is: you, a coin for the shop, a chest, the boss, an enemy for an ambush
@@ -1107,7 +1124,12 @@ export class UIScene extends Phaser.Scene {
       }
       if (im) {
         im.setVisible(!!frame);
-        if (frame) im.setFrame(frame).setScale(sc).setPosition(mx, my);
+        // rooms you cannot jump to are dimmed
+        if (frame)
+          im.setFrame(frame)
+            .setScale(sc)
+            .setPosition(mx, my)
+            .setAlpha(can || here ? 1 : 0.4);
       }
       if (t)
         t.setText(!frame && !kn ? '?' : '')
@@ -1119,6 +1141,11 @@ export class UIScene extends Phaser.Scene {
         for (let i = 0; i < 4; i++) mg.fillRect(mx - 8 + i * 2, my - 2 + i * 2, 2, 4);
         for (let i = 0; i < 7; i++) mg.fillRect(mx + i * 2, my + 4 - i * 2, 2, 4);
       }
+      if (can) {
+        // a bright edge and the jump mark in the corner
+        mg.lineStyle(2, 0x7ef4ff, 1).strokeRect(x - 1, y - 1, w + 2, h + 2);
+        mark(x + w - 3, y + 3);
+      } else if (!here) mg.fillStyle(0x070910, 0.5).fillRect(x, y, w, h);
       this.mapCells.push({
         r,
         x,
@@ -1129,9 +1156,13 @@ export class UIScene extends Phaser.Scene {
           r === g.curRoom
             ? 'You are here'
             : !r.visited
-              ? 'Not visited yet'
+              ? 'Not visited yet.  Walk there first.'
               : (NAME[r.type] ? NAME[r.type][0] + NAME[r.type].slice(1).toLowerCase() : 'Room') +
-                (done ? '' : ', not cleared'),
+                (done
+                  ? g.activeRoom
+                    ? '.  No jumping during a fight.'
+                    : ''
+                  : ', not cleared.  Clear it to jump here.'),
       });
     }
     for (let i = n; i < this.mapLab.length; i++) {

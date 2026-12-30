@@ -9,6 +9,7 @@ import {
   NPC_ART,
   HEART,
   KEY,
+  LOCK,
   SCRAP_IC,
   SCRAP_BITS,
   EMP,
@@ -1558,6 +1559,7 @@ export function buildArt(scene: Phaser.Scene) {
     );
   });
   s.map('key', KEY);
+  s.map('lock', LOCK);
   for (const id in NPC_ART) s.map('npc_' + id, NPC_ART[id]);
   s.map('keeper0', KEEPER[0]);
   s.map('keeper1', KEEPER[1]);

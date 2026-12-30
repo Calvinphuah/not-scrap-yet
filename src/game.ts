@@ -92,6 +92,9 @@ interface Chest {
   it: Interact;
   sparkle?: Phaser.Time.TimerEvent;
   starter?: boolean;
+  /** the padlock on a chest that needs a key */
+  lock?: Image;
+  lockEv?: Phaser.Time.TimerEvent;
 }
 
 interface SlotMachine {
@@ -522,7 +525,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (!tgt) return;
-    b.cd = 0.28;
+    b.cd = pl.combos.has('wingman') ? 0.14 : 0.28;
     const a = Math.atan2(tgt.y - tgt.oy - b.y, tgt.x - b.x);
     this.bullets.fire({
       x: b.x + Math.cos(a) * 5,
@@ -853,10 +856,22 @@ export class GameScene extends Phaser.Scene {
         if (t.cd <= 0) {
           t.cd = 0.17;
           sfx('smg');
+          // Crossfire: a second barrel
+          if (pl.combos.has('crossfire'))
+            this.bullets.fire({
+              x: t.x + Math.cos(a) * 8,
+              y: t.y - 12 + Math.sin(a) * 8,
+              angle: a + 0.14,
+              speed: 320,
+              kind: 'rivet',
+              friendly: true,
+              dmg: 4 * pl.dmgMul,
+              life: 0.8,
+            });
           this.bullets.fire({
             x: t.x + Math.cos(a) * 8,
             y: t.y - 12 + Math.sin(a) * 8,
-            angle: a + (Math.random() - 0.5) * 0.08,
+            angle: a + (Math.random() - 0.5) * 0.08 - (pl.combos.has('crossfire') ? 0.14 : 0),
             speed: 320,
             kind: 'rivet',
             friendly: true,
@@ -1339,7 +1354,10 @@ export class GameScene extends Phaser.Scene {
     if ((e.frozenT > 0 || e.chill > 0) && this.player.cleats) d *= 1.3;
     if (e.paintUntil! > this.time.now) d *= 1.2;
     if (e.exposeT! > 0) d *= 1.6;
+    if (e.burnT > 0 && this.player.combos.has('magma')) d *= 1.25;
     if (b) {
+      // Snowball Rounds: more damage the farther the shot flew
+      if (b.grow) d *= 1 + 0.6 * Math.min(1, Math.hypot(e.x - b.sx, e.y - e.oy - b.sy) / 170);
       if (b.paint) {
         if (!(e.paintUntil! > this.time.now)) this.fx.chips(e.x, e.y - e.oy, 0xff4d8d, 5);
         e.paintUntil = this.time.now + 4000;
@@ -1714,10 +1732,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (e.freezeImm > 0 || e.frozenT > 0) return;
-    e.frozenT = 1.8;
+    const long = this.player.combos.has('permafrost');
+    e.frozenT = long ? 3.6 : 1.8;
     e.chill = 0;
     e.chillT = 0;
-    e.freezeImm = 3.6;
+    e.freezeImm = long ? 5.4 : 3.6;
     this.cancelAttack(e);
     this.fx.ring(e.x, e.y - e.oy, 1.3, 0x9fdcff, 260);
     this.fx.sparks(e.x, e.y - e.oy, 0xc9f0ff, 6);
@@ -1844,6 +1863,23 @@ export class GameScene extends Phaser.Scene {
     if (!this.suppressDrops) {
       const pl = this.player;
       if (pl.items.includes('adrenaline')) pl.rush();
+      // Wildfire: fire jumps from a burning enemy that dies to the ones around it
+      if (e.burnT > 0 && pl.combos.has('wildfire')) {
+        let lit = 0;
+        for (const o of this.enemies) {
+          if (o.dead || !o.live || o === e || Math.hypot(o.x - e.x, o.y - e.y) > 64) continue;
+          o.burnT = Math.max(o.burnT, 3);
+          lit++;
+        }
+        if (lit) fx.ring(x, y, 3.2, 0xff9a3c, 260);
+      }
+      // The Recycler: a kill fills the clip again, and the next shots hit harder
+      if (pl.gun.id === 'recycler' && !pl.dead) {
+        pl.gun.clip = pl.clipSize('recycler');
+        pl.streak++;
+        if (pl.streak > 1 && pl.streak <= 8) fx.text(pl.x, pl.y - 24, 'x' + pl.streak, '#8cf08a', 9, 10, 450);
+        if (pl.combos.has('salvage')) this.spawnPickup('scrap', x, e.y, 3);
+      }
       if (pl.items.includes('powderkeg') && !e.def.boss && e.type !== 'buzz' && e.type !== 'pylon') {
         const big = pl.combos.has('reaction');
         this.time.delayedCall(90, () => {
@@ -2144,8 +2180,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.fx.ring(x, y, 4, 0xff9a3c, 500, 3.6);
-    for (let i = 0; i < 5; i++)
-      this.time.delayedCall(320 + i * 150, () => {
+    const bombs = pl.combos.has('signal') ? 9 : 5;
+    for (let i = 0; i < bombs; i++)
+      this.time.delayedCall(320 + i * (bombs > 5 ? 100 : 150), () => {
         if (this.over) return;
         const a = Math.random() * TAU,
           d = i ? 8 + Math.random() * 22 : 0;
@@ -2160,7 +2197,9 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.enemies.slice()) {
       if (e.dead || !e.live) continue;
       this.time.delayedCall(40 * i++, () => {
-        if (!this.over && !e.dead) this.explode(e.x, e.y - e.oy, 24, 24 * pl.dmgMul, true, null);
+        const big = pl.combos.has('meltdown');
+        if (!this.over && !e.dead)
+          this.explode(e.x, e.y - e.oy, big ? 34 : 24, (big ? 48 : 24) * pl.dmgMul, true, null);
       });
     }
   }
@@ -2721,6 +2760,18 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(D.OVER);
     const masterFree = () => !free && this.player.items.includes('keyring') && !this.masterUsed;
+    if (!free) {
+      // a padlock on the front says "this one needs a key". It is gold while you can open it, grey while you cannot.
+      const lock = this.add
+        .image(x, y - 6, 'atlas', 'lock')
+        .setDepth(y + 0.1)
+        .setAlpha(quiet ? 1 : 0);
+      if (!quiet) this.tweens.add({ targets: lock, alpha: 1, delay: 380, duration: 120 });
+      const tint = () => lock.setTint(this.player.keys > 0 || masterFree() ? 0xffffff : 0x7a8399);
+      tint();
+      c.lock = lock;
+      c.lockEv = this.time.addEvent({ delay: 250, loop: true, callback: tint });
+    }
     c.it = this.addInteract({
       x,
       y: y - 6,
@@ -2752,6 +2803,8 @@ export class GameScene extends Phaser.Scene {
     this.removeInteract(c.it);
     if (c.tag) c.tag.destroy();
     if (c.sparkle) c.sparkle.remove();
+    if (c.lock) c.lock.destroy();
+    if (c.lockEv) c.lockEv.remove();
     // now and then a locked chest bites back. Beat it and the prize is still yours.
     if (!c.free && !c.starter && this.floor >= 2 && !this.activeRoom && Math.random() < 0.12) {
       this.tweens.killTweensOf(c.glow);

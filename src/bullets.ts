@@ -95,6 +95,7 @@ export class Bullets {
     b.split = !!o.split;
     b.lucky = !!o.lucky;
     b.paint = !!o.paint;
+    b.grow = !!o.grow;
     b.dance = o.dance || 0;
     b.shrink = o.shrink || 0;
     b.bubble = o.bubble || 0;
@@ -457,6 +458,7 @@ export class Bullets {
       if (k.rot) b.spr.rotation = Math.atan2(b.vy, b.vx);
       else if (k.spin) b.spr.rotation += k.spin * dt;
       else if (k.face) b.spr.flipX = b.vx < 0;
+      if (b.grow) b.spr.setScale(b.baseScale * (1 + 0.6 * Math.min(1, Math.hypot(b.x - b.sx, b.y - b.sy) / 170)));
       if (k.grow) {
         const t = 1 - b.life / b.life0;
         b.spr.setScale(b.baseScale * (0.55 + t * 1.5));

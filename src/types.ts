@@ -63,6 +63,10 @@ export interface GunDef {
   beam?: 'hold' | 'pulse';
   /** shots per pull of the trigger, fired one after another */
   burst?: number;
+  /** the shots leave evenly spaced in a full circle */
+  ring?: boolean;
+  /** the gun fires faster the longer the trigger is held: this much extra fire rate at full spin */
+  spin?: number;
   /** read by Player.tryFire(); no gun in the table sets it at the moment */
 }
 
@@ -233,6 +237,8 @@ export interface ShotOptions {
   split?: boolean;
   lucky?: boolean;
   paint?: boolean;
+  /** Snowball Rounds: the shot grows, and hits harder, the farther it flies */
+  grow?: boolean;
   dance?: number;
   shrink?: number;
   bubble?: number;
@@ -292,6 +298,7 @@ export interface Bullet {
   split: boolean;
   lucky: boolean;
   paint: boolean;
+  grow: boolean;
   dance: number;
   shrink: number;
   bubble: number;

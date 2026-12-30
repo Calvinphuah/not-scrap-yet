@@ -958,6 +958,16 @@ function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
     e.st = 'idle';
     e.timer = rest;
   };
+  // An EMP puts the lasers out too: the attack in progress is dropped, and nothing new starts until the jam is over.
+  if (sc.jamT > 0 && e.st !== 'intro') {
+    if (e.st !== 'idle') {
+      fx.text(e.x, e.y - e.oy - 30, 'LASERS OUT', '#7ef4ff', 10);
+      fx.sparks(e.x, e.y - e.oy, 0x7ef4ff, 10);
+    }
+    e.st = 'idle';
+    e.timer = Math.max(e.timer, sc.jamT + 0.3);
+    return;
+  }
   switch (e.st) {
     case 'intro':
       if (e.timer <= 0) {

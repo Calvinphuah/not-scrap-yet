@@ -24,6 +24,7 @@ interface BulletMods {
   heavy: boolean;
   split: boolean;
   paint: boolean;
+  grow: boolean;
 }
 
 const SHELL_KINDS: Record<string, number> = { bolt: 1, rivet: 1, pellet: 1, seven: 1 };
@@ -92,6 +93,15 @@ export class Player {
   cleats = false;
   echo = false;
   echoN = 0;
+  /** 0 to 1: how far a spin-up gun (or the Flywheel) has wound up */
+  spin = 0;
+  /** The Recycler: kills in a row since the last reload */
+  streak = 0;
+  opening = false;
+  rear = false;
+  flywheel = false;
+  rollLoad = false;
+  steady = false;
   /** Guard Saw blades circling the player */
   saws = 0;
   sawSprs: Phaser.GameObjects.Image[] = [];
@@ -331,8 +341,10 @@ export class Player {
     return !this.dead && this.invT <= 0 && this.safeT <= 0 && !this.rolling;
   }
   clipSize(id: string) {
-    const c = GUNS[id].clip;
-    return id === 'rivet' && this.combos.has('overdrive') ? Math.round(c * 1.5) : c;
+    let c = GUNS[id].clip;
+    if (id === 'rivet' && this.combos.has('overdrive')) c = Math.round(c * 1.5);
+    if (this.items.includes('extmag')) c = Math.max(c + 1, Math.round(c * 1.3));
+    return c;
   }
 
   recalc() {
@@ -357,6 +369,7 @@ export class Player {
       heavy: it('heavyrounds'),
       split: it('splitter'),
       paint: it('paintrounds'),
+      grow: it('snowball'),
     };
     this.magpie = it('magpie');
     this.hover = it('boosters');
@@ -365,6 +378,11 @@ export class Player {
     this.speed = 112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1);
     this.cleats = it('cleats');
     this.echo = it('echo');
+    this.opening = it('firstshot');
+    this.rear = it('rearguard');
+    this.flywheel = it('flywheel');
+    this.rollLoad = it('rollload');
+    this.steady = it('steady');
     this.saws = it('guardsaw') ? (this.combos.has('buzzcut') ? 2 : 1) : 0;
     this.rollCd = it('boots') ? 0.06 : 0.16;
     const C = this.combos;
@@ -524,6 +542,19 @@ export class Player {
       sfx('deny');
       return;
     }
+    if (id === 'resupply') {
+      const g = this.gun,
+        size = this.clipSize(g.id);
+      if (g.out || (g.clip >= size && g.ammo >= GUNS[g.id].ammo)) {
+        sc.toast('This gun is already full');
+        sfx('deny');
+        return;
+      }
+      g.clip = size;
+      if (g.ammo !== Infinity) g.ammo = GUNS[g.id].ammo;
+      this.reloadT = 0;
+      this.dryTold = this.emptyTold = false;
+    }
     if (id === 'mirror' && !sc.bullets.countEnemy()) {
       sc.toast('No enemy shots to send back');
       sfx('deny');
@@ -563,6 +594,7 @@ export class Player {
       this.safeT = Math.max(this.safeT, 0.3);
       sc.fx.ring(this.x, this.y - 7, 2, 0xcb8dff, 260);
       sfx('whoosh');
+      if (this.combos.has('landing')) sc.explode(this.x, this.y - 7, 36, 26 * this.dmgMul, true, null);
     }
     if (id === 'shieldgen') {
       this.shieldT = 3;
@@ -586,7 +618,7 @@ export class Player {
   /** Adrenaline Pump: a kill starts (or tops up) three seconds of speed. */
   rush() {
     const was = this.rushT > 0;
-    this.rushT = 3;
+    this.rushT = this.combos.has('runner') ? 6 : 3;
     if (!was) {
       this.recalc();
       this.scene.fx.text(this.x, this.y - 24, 'RUSH!', '#ff7aa8');
@@ -595,6 +627,14 @@ export class Player {
   /** Things that run every frame for the items you carry. */
   itemTick(dt: number) {
     const sc = this.scene;
+    // spin-up: the Crank Gun and the Flywheel wind up while the trigger is down, and wind down when it is not
+    const winding =
+      sc.inp.fire &&
+      !this.rolling &&
+      this.reloadT <= 0 &&
+      this.gun.clip > 0 &&
+      (!!GUNS[this.gun.id].spin || this.flywheel);
+    this.spin = Math.min(1, Math.max(0, this.spin + (winding ? dt / 1.8 : -dt * 1.6)));
     if (this.rushT > 0) {
       this.rushT -= dt;
       if (this.rushT <= 0) this.recalc();
@@ -630,6 +670,7 @@ export class Player {
         if (Math.hypot(e.x - sx, e.y - e.oy - sy) > e.r + 6) continue;
         e.sawAt = now;
         sc.hitEnemy(e, 8 * this.dmgMul, null);
+        if (this.combos.has('hotsaw')) e.burnT = Math.max(e.burnT, 2.5);
         sc.fx.sparks(sx, sy, 0xffe08a, 3);
       }
     });
@@ -654,6 +695,8 @@ export class Player {
     this.chargeT = 0;
     this.whistled = false;
     this.hotClip = false;
+    this.streak = 0;
+    this.spin = 0;
     this.setGunSprite();
     if (!quiet) sfx('swap');
   }
@@ -677,6 +720,7 @@ export class Player {
     this.chargeT = 0;
     this.emptyTold = false;
     this.reloadClickOk = false; // the click that started this reload must be let go first
+    this.streak = 0;
     sfx('reload');
   }
   finishReload() {
@@ -805,6 +849,14 @@ export class Player {
         this.rolling = true;
         this.rollT = 0;
         this.rollHit = [];
+        if (this.rollLoad && !this.gun.out && this.gun.ammo > 0 && this.gun.clip < this.clipSize(this.gun.id)) {
+          // Roll Loader: the roll does the reload
+          this.reloadT = 0;
+          this.finishReload();
+          this.streak = 0;
+          this.emptyTold = false;
+          sc.fx.text(this.x, this.y - 24, 'LOADED', '#ffd76a', 9);
+        }
         sfx('roll');
         sc.fx.dustAt(this.x, this.y, 4);
       }
@@ -1010,6 +1062,8 @@ export class Player {
           break;
         }
     }
+    // Opening Round: the first shot out of a full clip
+    const opener = this.opening && !free && this.odT <= 0 && g.clip >= this.clipSize(g.id);
     if (this.odT <= 0 && !free) g.clip--;
     if (!free) {
       this.burstCharge = charge;
@@ -1018,7 +1072,7 @@ export class Player {
         this.burstCd = 0.075;
       }
       // Echo Chamber: every fifth shot goes off a second time
-      if (this.echo && !def.orbit && ++this.echoN >= 5) {
+      if (this.echo && !def.orbit && ++this.echoN >= (C.has('feedback') ? 3 : 5)) {
         this.echoN = 0;
         this.burstLeft++;
         this.burstCd = Math.min(this.burstCd || 0.09, 0.09);
@@ -1026,7 +1080,13 @@ export class Player {
       }
     }
     if (def.costScrap) this.scrap -= def.costScrap;
-    this.fireCd = def.delay / 1000 / this.fireMul / (this.odT > 0 ? 2 : 1);
+    const wound = def.spin && C.has('handcrank') ? 1 : this.spin;
+    this.fireCd =
+      def.delay /
+      1000 /
+      this.fireMul /
+      (this.odT > 0 ? 2 : 1) /
+      (1 + (def.spin || 0) * wound + (this.flywheel ? 0.45 * this.spin : 0));
 
     let a0 = this.aim;
     const cos = Math.cos(a0),
@@ -1084,6 +1144,21 @@ export class Player {
       count = 7;
       spread = 56;
     }
+    if (id === 'stapler' && C.has('paperwork')) {
+      count = 4;
+      spread = 12;
+    }
+    if (id === 'nova' && C.has('supernova')) count *= 2;
+    if (id === 'coin' && C.has('trustfund')) dmgMul *= 2;
+    if (id === 'ember' && C.has('blueflame')) {
+      dmgMul *= 1.6;
+      rangeMul *= 1.4;
+    }
+    if (id === 'recycler') dmgMul *= 1 + 0.25 * Math.min(8, this.streak);
+    if (opener) dmgMul *= C.has('quickdraw') ? 5 : 3;
+    // Steady Hands: planted feet, harder hits
+    const planted = this.steady && Math.hypot(this.vx, this.vy) < 14;
+    if (planted) dmgMul *= 1.4;
     const mode = src.charge ? src.chargeMode || 'steam' : null;
     if (mode === 'steam') {
       count = 4 + Math.round(10 * c);
@@ -1150,7 +1225,8 @@ export class Player {
     for (let i = 0; i < count; i++) {
       let a = a0;
       const sp = (spread * Math.PI) / 180;
-      if (id === 'hive') a += ((i - (count - 1) / 2) / (count - 1)) * sp;
+      if (src.ring) a += (i / count) * Math.PI * 2;
+      else if (id === 'hive') a += ((i - (count - 1) / 2) / (count - 1)) * sp;
       else a += (Math.random() - 0.5) * sp;
       const speed =
         src.speed *
@@ -1188,7 +1264,36 @@ export class Player {
         o.tint = 0xffc46a;
         o.scale = 1.35;
       }
-      if (id === 'ricochet') o.tint = 0xc9a4f5;
+      if (id === 'ricochet') {
+        o.tint = 0xc9a4f5;
+        if (C.has('bankroll')) o.trick = 1.4;
+      }
+      if (id === 'bolter' && C.has('skewer')) o.pierce = 99;
+      if (id === 'nailrack' && C.has('nailstorm')) o.pierce = 99;
+      if (id === 'ember' && C.has('blueflame')) {
+        o.tint = 0x6cc0f0;
+        o.burn = 4.5;
+      }
+      if (id === 'lobber' && C.has('firebomb')) {
+        o.burn = 4;
+        o.tint = 0xff7a2c;
+      }
+      if (id === 'flare') {
+        o.tint = 0xff7a2c;
+        o.scale = 1.3;
+        o.glowMul = 1.8;
+      }
+      if (id === 'nova') o.tint = 0xffd76a;
+      if (id === 'hook') {
+        o.tint = 0xb9c5d9;
+        o.scale = 1.2;
+        o.paint = true;
+        if (C.has('reel')) o.freeze = true;
+      }
+      if (id === 'recycler') {
+        o.tint = 0x8cf08a;
+        o.scale = 1.3 + 0.06 * Math.min(8, this.streak);
+      }
       if (id === 'longshot') {
         o.tint = 0xffb09a;
         if (C.has('deadeye')) {
@@ -1285,8 +1390,9 @@ export class Player {
         }
         if (M.heavy) {
           o.dmg *= 1.15;
-          o.knock = Math.max(o.knock || 0, 95);
+          if (!(o.knock! < 0)) o.knock = Math.max(o.knock || 0, 95); // a hook still pulls
         }
+        if (M.grow) o.grow = true;
         if (M.paint) {
           o.paint = true;
           if (!o.tint) o.tint = 0xff8ab8;
@@ -1316,6 +1422,13 @@ export class Player {
       }
       if (scoped) o.stretch = 1.5;
       if (dice) o.scale = (o.scale || 1) * 1.35;
+      if (opener || planted) {
+        o.glowMul = 1.9;
+        if (opener) {
+          o.scale = (o.scale || 1) * 1.5;
+          o.tint = 0xffd76a;
+        }
+      }
       if (crit) {
         o.dmg *= 7;
         o.scale = 1.9;
@@ -1325,6 +1438,28 @@ export class Player {
       sc.bullets.fire(o);
     }
 
+    // Rear Guard: one more shot, straight back
+    if (this.rear && plain && !src.beam && !src.ring && id !== 'coin') {
+      sc.bullets.fire({
+        x: bx,
+        y: by,
+        angle: a0 + Math.PI,
+        speed: src.speed,
+        kind: src.kind,
+        friendly: true,
+        dmg: src.dmg * dmgMul,
+        life: (src.range * rangeMul + src.len + 2) / src.speed,
+        pierce: src.pierce,
+        bounce: src.bounce,
+        explode: src.explode,
+        exDmg: (src.exDmg || 0) * dmgMul,
+        chain: src.chain,
+        burn: src.burn || (M.sauce ? 2 : 0),
+        chill: src.chill || (M.freezer ? 0.6 : 0),
+        homing: src.homing,
+      });
+    }
+    if (opener) sc.fx.text(this.x, this.y - 22, 'OPENER', '#ffd76a', 9, 10, 400);
     if (src.blow) sc.bullets.blow(this.x, this.y - 6, a0, 86, 0.6);
     const kick = src.kick * (full ? 2 : 1);
     this.kick = kick;
