@@ -19,7 +19,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 
 - **Tight controls**: 8-way movement, mouse aim, a dodge roll that passes through bullets, and a timed reload for bonus damage.
 - **Random levels**: rooms in several shapes, with holes, lava pools, conveyor belts and ice, depending on the level.
-- **Nine bosses**: four of seven guard bosses in a new order every run, then the Warden, who has a second form, and the Scrap King below the pit. Every boss has shield phases, a stun window and a last stand. One of them copies the gun in your hand.
+- **Nine bosses**: four of seven guard bosses in a new order every run, then the Warden, who has a second form, and the Scrap King below the pit. Every boss has shield phases, a stun window and a last stand. One of them copies the gun in your hand. Each has its own entrance. From level 2, each level also has a champion: a big version of a normal enemy that guards the deepest room.
 - **Guns**: 48, from common to legendary, including charge weapons, laser beams that bounce off walls, a gun that spins up, a banana launcher, an anvil remote, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, gadgets with cooldowns, and a few cursed items that are strong but come with a catch.
 - **Combos**: 93 pairings of guns and items that unlock extra effects.

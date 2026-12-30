@@ -396,6 +396,9 @@ export interface Enemy {
   born: number;
   face: number;
   elite?: boolean;
+  /** the level's mini-boss: a big elite that also throws rings of shots */
+  champ?: boolean;
+  champT?: number;
   aura?: Image;
   /** Snapper: the chest prize it gives back when beaten */
   prize?: { rarity: RarityId; kind: string };
@@ -449,6 +452,10 @@ export interface Enemy {
   ringT?: number;
   spiralA?: number;
   spiralSub?: number;
+  /** the Welder's cage: where it is, and how far through the entrance a boss is */
+  sealX?: number;
+  sealY?: number;
+  introN?: number;
   spiralT?: number;
   air?: number;
   // targets on the Target Range

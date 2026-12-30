@@ -169,6 +169,19 @@ function aimAt(sc: GameScene, e: Enemy) {
   return Math.atan2(sc.player.y - 7 - (e.y - e.oy), sc.player.x - e.x);
 }
 
+/** Turns a fresh elite into the level's mini-boss. */
+export function makeChampion(sc: GameScene, e: Enemy) {
+  e.champ = true;
+  e.champT = 2.6;
+  e.hp = e.maxHp = e.hp * 2.6;
+  e.r *= 1.3;
+  e.hw += 2;
+  e.hh += 2;
+  e.speed *= 0.85;
+  e.shadow.setScale((e.def.r / 6) * 1.8);
+  if (e.aura) e.aura.setTint(0xff4d8d).setScale(e.def.r / 6);
+}
+
 export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   const pl = sc.player,
     fx = sc.fx;
@@ -218,6 +231,22 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   }
 
   if (e.def.boss && e.st !== 'intro' && !pl.dead) bossExtras(sc, e, dt);
+  if (e.champ && e.live && e.stun <= 0 && e.frozenT <= 0 && !pl.dead) {
+    // on top of what its kind does, a champion throws a ring of shots every few seconds. It swells first.
+    const was = e.champT!;
+    e.champT! -= dt;
+    if (was > 0.7 && e.champT! <= 0.7) {
+      sc.fx.ring(e.x, e.y - e.oy, 1, 0xff4d8d, 650, 6);
+      sfx('charge');
+    }
+    if (e.champT! <= 0) {
+      e.champT = 4.2;
+      const a0 = Math.random() * TAU;
+      for (let k = 0; k < 12; k++) shoot(sc, e, a0 + (k * TAU) / 12, 74);
+      sfx('eshoot');
+    }
+  }
+  if (e.def.boss && e.st === 'intro') bossIntro(sc, e);
   if (e.crown) kingCrown(sc, e, dt); // it flies on even while he is stunned
 
   let mvx = 0,
@@ -756,6 +785,10 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
         if (e.st === 'charge' && e.ph === 'go') {
           mvx = e.dvx!;
           mvy = e.dvy!;
+        } else if (e.st === 'trail' && dist > 24) {
+          const sp = e.hp < e.maxHp * 0.5 ? 74 : 62;
+          mvx = (dx / dist) * sp;
+          mvy = (dy / dist) * sp;
         } else if (e.st === 'idle' && dist > 80) {
           mvx = (dx / dist) * e.speed;
           mvy = (dy / dist) * e.speed;
@@ -916,7 +949,15 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   let sq = telegraph ? 1.08 + Math.sin(e.t * 40) * 0.06 : 1;
   if (e.flash > 0 && !boss) sq *= 1.22;
   const pop = e.born < 0.22 && !boss ? 0.35 + 0.8 * Math.sin((e.born / 0.22) * Math.PI * 0.62) : 1;
-  const sz = (e.shrinkT > 0 ? 0.5 : 1) * (e.elite ? 1.25 : 1) * pop * (e.form2 ? 1.2 : 1);
+  const sz = (e.shrinkT > 0 ? 0.5 : 1) * (e.champ ? 1.7 : e.elite ? 1.25 : 1) * pop * (e.form2 ? 1.2 : 1);
+  if (e.champ && e.live) {
+    // the champion wears its health over its head
+    const w = 30,
+      bx = e.x - w / 2,
+      by = e.y - e.oy * 1.7 - 12;
+    sc.laserG.fillStyle(0x0b0e16, 0.9).fillRect(bx - 1, by - 1, w + 2, 5);
+    sc.laserG.fillStyle(0xff4d8d, 1).fillRect(bx, by, Math.max(0, (w * e.hp) / e.maxHp), 3);
+  }
   e.spr.setScale(sq * sz, (2 - sq) * sz);
   e.spr.rotation = dancing
     ? Math.sin(e.t * 11) * 0.3
@@ -1359,7 +1400,7 @@ function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
     case 'idle':
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
-          e.patterns = ['sweep', 'cross', 'sparks', 'drops'];
+          e.patterns = ['sweep', 'cross', 'sparks', 'drops', 'seal'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
@@ -1380,6 +1421,12 @@ function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
         } else if (e.st === 'sparks') {
           e.n = phase2 ? 5 : 3;
           e.spin = Math.random() * TAU;
+        } else if (e.st === 'seal') {
+          e.sealX = pl.x;
+          e.sealY = pl.y - 7;
+          e.timer = 0.95;
+          e.n = 0;
+          sfx('charge');
         } else {
           e.n = phase2 ? 7 : 5;
         }
@@ -1447,6 +1494,48 @@ function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
         if (--e.n <= 0) toIdle();
       }
       break;
+    case 'seal': {
+      // it welds a box shut around you. Roll out while the lines are thin, or stay in and dodge in a small space.
+      const R = phase2 ? 40 : 46,
+        cx = e.sealX!,
+        cy = e.sealY!,
+        hot = e.ph !== 'warn';
+      const sides: [number, number, number, number][] = [
+        [cx - R, cy - R, cx + R, cy - R],
+        [cx + R, cy - R, cx + R, cy + R],
+        [cx + R, cy + R, cx - R, cy + R],
+        [cx - R, cy + R, cx - R, cy - R],
+      ];
+      for (const [x1, y1, x2, y2] of sides) {
+        if (!hot) {
+          sc.laserG.lineStyle(2, 0xff4d6d, 0.3 + 0.4 * Math.abs(Math.sin(e.t * 18))).lineBetween(x1, y1, x2, y2);
+          continue;
+        }
+        sc.laserG.lineStyle(8, 0xff2d55, 0.3).lineBetween(x1, y1, x2, y2);
+        sc.laserG.lineStyle(3, 0xff4d6d, 0.95).lineBetween(x1, y1, x2, y2);
+        sc.laserG.lineStyle(1, 0xffe0e6, 0.95).lineBetween(x1, y1, x2, y2);
+        if (pl.vulnerable() && distToSeg(pl.x, pl.y - 7, { x1, y1, x2, y2 }) < 5) sc.hurtPlayer(1, pl.x, pl.y - 7);
+      }
+      if (!hot) {
+        if (e.timer <= 0) {
+          e.ph = 'fire';
+          e.timer = phase2 ? 2.3 : 1.9;
+          e.sub = 0.3;
+          sfx('sun');
+          fx.shake(140, 0.005);
+        }
+      } else {
+        // a few slow aimed shots, so standing still inside is not safe either
+        e.sub! -= dt;
+        if (e.sub! <= 0) {
+          e.sub = 0.5;
+          shoot(sc, e, aimAt(sc, e), 78);
+          sfx('eshoot');
+        }
+        if (e.timer <= 0) toIdle();
+      }
+      break;
+    }
     case 'drops':
       // blobs of hot metal land where you are standing: keep moving
       e.sub! -= dt;
@@ -1484,7 +1573,7 @@ function stamperAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number
     case 'idle':
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
-          e.patterns = ['jump', 'volley', 'jump', 'fan'];
+          e.patterns = ['jump', 'volley', 'jump', 'fan', 'march'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
@@ -1549,6 +1638,22 @@ function stamperAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number
       } else if (e.timer <= 0) {
         e.ph = 'up';
         e.timer = 0.45;
+      }
+      break;
+    case 'march':
+      // a row of stamps walks from it to you and past you. In its second half, three rows.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.n > 0) {
+        e.n--;
+        e.sub = 1.05;
+        const a0 = Math.atan2(dy, dx);
+        for (const off of phase2 ? [-0.45, 0, 0.45] : [0])
+          for (let i = 1; i <= 7; i++)
+            sc.mortar(e.x + Math.cos(a0 + off) * i * 30, e.y - 4 + Math.sin(a0 + off) * i * 30, 0.55 + i * 0.11, e);
+        sfx('whistle');
+      } else if (e.sub! <= 0) {
+        e.st = 'idle';
+        e.timer = rest;
       }
       break;
     case 'volley':
@@ -1699,6 +1804,78 @@ function bossExtras(sc: GameScene, e: Enemy, dt: number) {
   }
 }
 
+// Every boss has its own way of turning up. `e.timer` runs from 1.6 down to 0 while it does.
+function bossIntro(sc: GameScene, e: Enemy) {
+  const fx = sc.fx,
+    hy = e.y - e.oy,
+    t = 1.6 - e.timer, // seconds since it showed up
+    step = Math.floor(t / 0.2),
+    tint = ENEMY_TINT[e.type] || 0xff7aa8;
+  const tick = step !== e.introN; // true five times a second
+  e.introN = step;
+  switch (e.type) {
+    case 'boss': // The Foreman drops in from the gantry
+    case 'boss6': {
+      // ...and so does the Stamper, harder
+      const fall = Math.max(0, 1 - t / 0.7);
+      e.air = 170 * fall * fall;
+      if (t >= 0.7 && t < 0.9 && tick) {
+        e.air = 0;
+        fx.ring(e.x, e.y - 2, e.type === 'boss6' ? 7 : 5, 0xffb060, 420);
+        fx.dustAt(e.x, e.y, 6);
+        fx.shake(e.type === 'boss6' ? 320 : 200, e.type === 'boss6' ? 0.014 : 0.008);
+        sfx('thump');
+      }
+      if (e.timer <= 0.05) e.air = 0;
+      break;
+    }
+    case 'boss2': // The Crucible comes to the boil
+      if (tick) {
+        for (let i = 0; i < 4; i++)
+          fx.embers(e.x + (Math.random() - 0.5) * 44, e.y - Math.random() * 30, i % 2 ? 0xffe08a : 0xff9a3c, 2);
+        if (step === 5) {
+          fx.ring(e.x, hy, 7, 0xff9a3c, 500);
+          sfx('charge');
+        }
+      }
+      break;
+    case 'boss4': // The Shredder revs
+      if (tick) {
+        fx.sparks(e.x + (Math.random() - 0.5) * 30, e.y - 4, 0xffd76a, 5, -Math.PI / 2, 120);
+        fx.shake(120, 0.004 + step * 0.0008);
+        if (step === 6) sfx('thump');
+      }
+      break;
+    case 'boss5': // The Magnet switches on: the room's loose metal jumps to it
+      if (tick && step < 7) {
+        const a = Math.random() * TAU;
+        fx.lightning(e.x + Math.cos(a) * 90, hy + Math.sin(a) * 60, e.x, hy, 0x7ef4ff);
+        if (step === 6) fx.ring(e.x, hy, 8, 0x7ef4ff, 500, 3);
+      }
+      break;
+    case 'boss7': // The Welder strikes an arc
+      if (tick) {
+        fx.sparks(e.x + (step % 2 ? 14 : -14), hy + 6, step % 2 ? 0xffffff : 0x9fdcff, 7);
+        if (step % 3 === 0) sfx('tick');
+      }
+      break;
+    case 'boss8': // The Copier scans you once before it starts
+      if (tick && step === 2) {
+        fx.lightning(e.x, hy, sc.player.x, sc.player.y - 7, 0x7ef4ff);
+        fx.ring(sc.player.x, sc.player.y - 7, 3, 0x7ef4ff, 400);
+        fx.text(e.x, hy - 30, 'COPYING', '#7ef4ff', 9, 12, 900);
+        sfx('tick');
+      }
+      break;
+    case 'boss3': // The Warden: three locks shut around the room
+      if (tick && step % 2 === 0 && step < 6) {
+        fx.ring(e.x, hy, 12 - step * 1.5, tint, 450, 14 - step * 1.5);
+        sfx('door');
+      }
+      break;
+  }
+}
+
 // ---------- The Foreman ----------
 function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
@@ -1724,15 +1901,18 @@ function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, d
     case 'idle':
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
-          e.patterns = phase2 ? ['cross', 'fan', 'spiral', 'summon', 'rings'] : ['spiral', 'fan', 'rings', 'summon'];
+          e.patterns = phase2
+            ? ['cross', 'fan', 'spiral', 'summon', 'rings', 'walls']
+            : ['spiral', 'fan', 'rings', 'summon', 'walls'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
         e.sub = 0;
         e.n = 0;
         e.spinDir = Math.random() < 0.5 ? 1 : -1;
-        e.timer = { spiral: 3.4, rings: 3, fan: 2.6, summon: 1.9, cross: 3.2 }[e.st]!;
-        if (e.st === 'summon') sfx('charge');
+        e.timer = { spiral: 3.4, rings: 3, fan: 2.6, summon: 1.9, cross: 3.2, walls: phase2 ? 4.6 : 3.6 }[e.st]!;
+        if (e.st === 'summon' || e.st === 'walls') sfx('charge');
+        if (e.st === 'walls') e.sub = 0.5;
       }
       break;
     case 'spiral': {
@@ -1818,6 +1998,29 @@ function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, d
       }
       break;
     }
+    case 'walls': {
+      // the sorting line: a wall of shots crosses the whole room, with one gap. Find it. The next one comes the other way.
+      const room = sc.activeRoom || sc.curRoom;
+      e.sub! -= dt;
+      if (room && e.sub! <= 0 && e.n < (phase2 ? 4 : 3)) {
+        e.sub = 1.05;
+        const fromLeft = (e.n + (e.spinDir! > 0 ? 0 : 1)) % 2 === 0,
+          x = fromLeft ? (room.x + 1.5) * TILE : (room.x + room.w - 1.5) * TILE,
+          y0 = (room.y + 1.5) * TILE,
+          y1 = (room.y + room.h - 1) * TILE;
+        // the gap is never far from where you stand
+        const gap = Math.min(y1 - 30, Math.max(y0 + 30, sc.player.y - 7 + (Math.random() - 0.5) * 110));
+        for (let y = y0; y <= y1; y += 15)
+          if (Math.abs(y - gap) > 26) shoot(sc, e, fromLeft ? 0 : Math.PI, 64, 'e', { x, y, life: 12 });
+        e.n++;
+        sfx('eshoot');
+      }
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = phase2 ? 1.0 : 1.4;
+      }
+      break;
+    }
   }
 }
 
@@ -1854,14 +2057,17 @@ function shredderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
     case 'idle':
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
-          e.patterns = phase2 ? ['charge', 'saws', 'spray', 'charge', 'chips'] : ['charge', 'saws', 'spray', 'charge'];
+          e.patterns = phase2
+            ? ['charge', 'saws', 'spray', 'charge', 'chips', 'trail']
+            : ['charge', 'saws', 'spray', 'charge', 'trail'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
         e.sub = 0.2;
         e.n = 0;
         e.spinDir = Math.random() < 0.5 ? 1 : -1;
-        e.timer = { charge: 99, saws: 2.6, spray: 2.8, chips: 1.4 }[e.st]!;
+        e.timer = { charge: 99, saws: 2.6, spray: 2.8, chips: 1.4, trail: 2.8 }[e.st]!;
+        if (e.st === 'trail') sfx('charge');
         if (e.st === 'charge') {
           e.left = phase2 ? 3 : 2;
           e.ph = 'aim';
@@ -1954,6 +2160,18 @@ function shredderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
       done();
       break;
     }
+    case 'trail': {
+      // it chases you and spits out what it chewed: shards that hang where it has been, so its path stays shut
+      e.sub! -= dt;
+      if (e.sub! <= 0) {
+        e.sub = phase2 ? 0.11 : 0.15;
+        const a = Math.random() * TAU;
+        shoot(sc, e, a, 5, 'e', { x: e.x + Math.cos(a) * 8, y: e.y - 6 + Math.sin(a) * 6, life: 2.4 });
+        fx.sparks(e.x, e.y - 4, 0xffd76a, 2);
+      }
+      done();
+      break;
+    }
     case 'chips': {
       if (!e.n) {
         e.n = 1;
@@ -2004,13 +2222,16 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
     case 'idle':
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
-          e.patterns = phase2 ? ['pull', 'recall', 'junk', 'bolts', 'recall'] : ['pull', 'recall', 'junk', 'bolts'];
+          e.patterns = phase2
+            ? ['pull', 'recall', 'junk', 'bolts', 'recall', 'collapse']
+            : ['pull', 'recall', 'junk', 'bolts', 'collapse'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
         e.sub = 0.3;
         e.n = 0;
-        e.timer = { pull: 3.2, recall: 3.3, junk: 2.8, bolts: 2.4 }[e.st]!;
+        e.timer = { pull: 3.2, recall: 3.3, junk: 2.8, bolts: 2.4, collapse: phase2 ? 4.4 : 3.6 }[e.st]!;
+        if (e.st === 'collapse') sfx('charge');
         if (e.st === 'pull') {
           sfx('charge');
           sc.toast('It is pulling you in. Roll to break free!', '#7ef4ff');
@@ -2082,6 +2303,29 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
       done();
       break;
     }
+    case 'collapse': {
+      // a ring of shots appears far out and closes on the Magnet. Roll out through it, or stand in a gap.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.n < (phase2 ? 3 : 2)) {
+        e.sub = 0.95;
+        const k = 16,
+          rad = 150,
+          a0 = Math.random() * TAU;
+        for (let i = 0; i < k; i++) {
+          const a = a0 + (i * TAU) / k;
+          shoot(sc, e, a + Math.PI, 50, 'e', {
+            x: e.x + Math.cos(a) * rad,
+            y: e.y - e.oy + Math.sin(a) * rad,
+            life: 3.1,
+          });
+        }
+        fx.ring(e.x, e.y - e.oy, 2, 0x7ef4ff, 700, 11);
+        e.n++;
+        sfx('eshoot');
+      }
+      done();
+      break;
+    }
     case 'bolts': {
       e.sub! -= dt;
       if (e.sub! <= 0 && e.n < 3) {
@@ -2125,15 +2369,15 @@ function crucibleAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
       if (e.timer <= 0) {
         if (!e.patterns!.length) {
           e.patterns = phase2
-            ? ['flower', 'streams', 'rain', 'curtain', 'bouncers']
-            : ['flower', 'streams', 'rain', 'curtain'];
+            ? ['flower', 'streams', 'rain', 'curtain', 'bouncers', 'boil']
+            : ['flower', 'streams', 'rain', 'curtain', 'boil'];
           e.patterns.sort(() => Math.random() - 0.5);
         }
         e.st = e.patterns!.pop()!;
         e.sub = 0.25;
         e.n = 0;
-        e.timer = { flower: 3.2, streams: 3, rain: 2.8, curtain: 3.3, bouncers: 1.6 }[e.st]!;
-        if (e.st === 'rain' || e.st === 'bouncers') sfx('charge');
+        e.timer = { flower: 3.2, streams: 3, rain: 2.8, curtain: 3.3, bouncers: 1.6, boil: 3.2 }[e.st]!;
+        if (e.st === 'rain' || e.st === 'bouncers' || e.st === 'boil') sfx('charge');
       }
       break;
     case 'flower': {
@@ -2206,6 +2450,27 @@ function crucibleAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
         }
         sfx('thump');
         fx.shake(80, 0.003);
+      }
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = rest;
+      }
+      break;
+    }
+    case 'boil': {
+      // it boils over: rings of hot metal land around it, each one further out. Step in behind a ring as it lands.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.n < (phase2 ? 4 : 3)) {
+        e.sub = 0.55;
+        const rad = 46 + e.n * 40,
+          k = 8 + e.n * 4,
+          a0 = Math.random() * TAU;
+        for (let i = 0; i < k; i++) {
+          const a = a0 + (i * TAU) / k;
+          sc.mortar(e.x + Math.cos(a) * rad, e.y - 4 + Math.sin(a) * rad * 0.8, 0.95, e);
+        }
+        e.n++;
+        sfx('whistle');
       }
       if (e.timer <= 0) {
         e.st = 'idle';

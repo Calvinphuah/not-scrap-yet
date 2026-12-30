@@ -30,7 +30,7 @@ import { FX } from './fx.js';
 import { Bullets } from './bullets.js';
 import { Input } from './input.js';
 import { Player } from './player.js';
-import { spawnEnemy, updateEnemy, ENEMY_TINT } from './enemies.js';
+import { spawnEnemy, updateEnemy, makeChampion, ENEMY_TINT } from './enemies.js';
 import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
 import { endMech, updateCopies, updateMice } from './gadgets.js';
@@ -2212,7 +2212,15 @@ export class GameScene extends Phaser.Scene {
         if (pl.vulnerable() && Math.hypot(pl.x - x, pl.y - 6 - y) < 24) this.hurtPlayer(1, x, y);
       });
     const q = Math.random();
-    if (e.elite) {
+    if (e.champ) {
+      // a champion always pays: a key, a heart, an EMP and a pile of scrap
+      for (const t of ['key', 'heart', 'emp']) this.spawnPickup(t, x, e.y);
+      for (let i = 0; i < 4; i++) this.spawnPickup('scrap', x, e.y, 3);
+      fx.text(x, y - 18, 'CHAMPION DOWN', '#ff7aa8', 12, 20, 1200);
+      fx.ring(x, y, 7, 0xff4d8d, 500);
+      fx.shake(220, 0.008);
+      sfx('jackpot');
+    } else if (e.elite) {
       this.spawnPickup(q < 0.25 ? 'key' : q < 0.65 ? 'heart' : 'emp', x, e.y);
       for (let i = 0; i < 2; i++) this.spawnPickup('scrap', x, e.y, 3);
       fx.text(x, y - 14, 'ELITE DOWN', '#ffd866');
@@ -3248,6 +3256,24 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < list.length; i += per) this.waves.push(list.slice(i, i + per));
     if (r.type === 'bonus') this.toast('Ambush! Survive for a chest.', '#ff7aa8');
     this.spawnWave(r, this.waves.shift()!);
+    // from level 2 on, the deepest fight of a level has a champion: one of the room's own kind, much bigger
+    if (f >= 2 && r.type === 'combat' && r.id === this.champRoom()) {
+      const t = cast.slice().sort((a, b) => ENEMIES[b].cost - ENEMIES[a].cost)[0],
+        p = this.randomSpot(r, 60);
+      this.telegraphSpawn(t, p.x, p.y, 1100, true, true);
+      this.toast('A champion guards this room: Big ' + ENEMIES[t].name, '#ff7aa8');
+    }
+  }
+  /** The room with the level's mini-boss: the fight furthest from the start. */
+  champRoom(): number {
+    let best = -1,
+      depth = 1;
+    for (const r of this.level.rooms)
+      if (r.type === 'combat' && r.depth > depth) {
+        depth = r.depth;
+        best = r.id;
+      }
+    return best;
   }
   spawnWave(r: Room, list: string[]) {
     // now and then one enemy in a wave is an elite
@@ -3262,7 +3288,7 @@ export class GameScene extends Phaser.Scene {
       this.telegraphSpawn(t, p.x, p.y, 620 + i * 90, i === el);
     });
   }
-  telegraphSpawn(type: string, x: number, y: number, delay: number, elite?: boolean) {
+  telegraphSpawn(type: string, x: number, y: number, delay: number, elite?: boolean, champ?: boolean) {
     this.pending++;
     const ring = this.add
       .image(x, y - 4, 'atlas', 'ringfx')
@@ -3282,7 +3308,8 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(delay, () => {
       this.pending--;
       if (this.over) return;
-      spawnEnemy(this, type, x, y, elite);
+      const e = spawnEnemy(this, type, x, y, elite);
+      if (champ) makeChampion(this, e);
       this.fx.puff(x, y - 5, 0xff9abb, 4);
       this.fx.sparks(x, y - 5, 0xff4d8d, 6);
       sfx('spawn');
