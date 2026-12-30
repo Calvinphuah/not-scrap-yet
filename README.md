@@ -22,7 +22,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Seven bosses**: four of six guard bosses in a new order every run, then the Warden, who has a second form. Every boss has shield phases, a stun window and a last stand.
 - **Guns**: 48, from common to legendary, including charge weapons, laser beams that bounce off walls, a gun that spins up, a banana launcher, an anvil remote, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
-- **Combos**: 84 pairings of guns and items that unlock extra effects.
+- **Combos**: 93 pairings of guns and items that unlock extra effects.
 - **Transformations**: hold three things from one family (fire, ice, sparks, luck, pets or jokes) and the robot changes colour and gets a small bonus.
 - **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
 - **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
@@ -76,6 +76,7 @@ src/beams.ts      laser beams
 src/save.ts       keeping a run across a refresh
 src/escape.ts     the ending scene
 src/player.ts     movement, guns, items, gadgets
+src/gadgets.ts    the Junk Mech, wind-up mice, paper copies
 src/bullets.ts    bullet pool and collisions
 src/dungeon.ts    level generator
 src/ui.ts         HUD, map, inventory, settings, end screens

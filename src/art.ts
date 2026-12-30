@@ -1631,6 +1631,65 @@ export function buildArt(scene: Phaser.Scene) {
   }
   s.map('crate', CRATE);
   s.map('barrel', BARREL);
+  // Junk Mech: a walking pile of scrap with rocket pods on its shoulders. You can see yourself in the cockpit.
+  for (const f of [0, 1])
+    s.add(
+      'mech' + f,
+      36,
+      35,
+      (g) => {
+        // legs: one foot up at a time
+        for (const [x, up] of [
+          [8, f ? 2 : 0],
+          [22, f ? 0 : 2],
+        ]) {
+          r(g, '#5a6680', x + 1, 22, 4, 8 - up);
+          r(g, '#8492ab', x + 1, 22, 1, 8 - up);
+          r(g, '#333b52', x - 1, 30 - up, 8, 4);
+          r(g, '#5a6680', x - 1, 30 - up, 8, 1);
+          r(g, '#ffd76a', x + 1, 25 - up, 4, 1);
+        }
+        // rocket pods
+        for (const x of [0, 28]) {
+          r(g, '#5a6680', x, 5, 8, 10);
+          r(g, '#8492ab', x, 5, 8, 2);
+          r(g, '#333b52', x, 13, 8, 2);
+          for (const [ox, oy] of [
+            [1, 8],
+            [5, 8],
+            [1, 11],
+            [5, 11],
+          ]) {
+            r(g, '#1f2536', x + ox - 1, oy - 1, 3, 3);
+            r(g, '#d4503f', x + ox, oy, 1, 1);
+          }
+        }
+        // body
+        r(g, '#d4824a', 7, 5, 22, 19);
+        r(g, '#f5b680', 7, 5, 22, 2);
+        r(g, '#9c5429', 7, 21, 22, 3);
+        r(g, '#9c5429', 27, 7, 2, 14);
+        for (let i = 0; i < 6; i++) r(g, i % 2 ? '#141926' : '#ffd76a', 9 + i * 3, 21, 3, 2);
+        // cockpit, with the robot in it
+        r(g, '#333b52', 10, 7, 17, 13);
+        r(g, '#1f4a66', 11, 8, 15, 11);
+        r(g, '#f4ead2', 14, 10, 10, 9);
+        r(g, '#ffffff', 14, 10, 10, 1);
+        r(g, '#141926', 16, 12, 8, 4);
+        r(g, '#7ef4ff', 18, 13, 2, 2);
+        r(g, '#7ef4ff', 21, 13, 2, 2);
+        r(g, '#ffd76a', 18, 8, 1, 2);
+        r(g, 'rgba(255,255,255,0.28)', 11, 8, 2, 11);
+        // bits it was built from
+        r(g, '#8492ab', 8, 8, 1, 1);
+        r(g, '#8492ab', 8, 18, 1, 1);
+        r(g, '#8c5cc4', 7, 12, 3, 4);
+        r(g, '#3d9a86', 13, 2, 9, 3);
+        r(g, '#5cc4aa', 13, 2, 9, 1);
+      },
+      P.out,
+      true,
+    );
   s.add('pedestal', 16, 10, pedestal, P.out, true);
   s.add('slot0', 24, 32, (g) => slotMachine(g, 0), P.out, true);
   s.add('slot1', 24, 32, (g) => slotMachine(g, 1), P.out, true);

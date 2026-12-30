@@ -40,6 +40,7 @@ const KIND: Record<string, BulletLook> = {
   laser: { f: 'b_needle', tint: 0xff5a6a, gs: 0.5, r: 3, rot: true }, // only when a laser gun fires as a partner
   banana: { f: 'b_banana', tint: 0xffd76a, gs: 0.3, r: 4, spin: 13 },
   glove: { f: 'b_glove', tint: 0xff5a4a, gs: 0.4, r: 6, rot: true },
+  rocket: { f: 'b_rocket', tint: 0xff9a3c, gs: 0.45, r: 3, rot: true },
   bee: { f: 'bee', tint: 0xffd76a, gs: 0.25, r: 3, rot: true },
   e: { f: 'e_bullet', tint: 0xff2d6d, gs: 0.6, r: 3 },
   ebig: { f: 'e_big', tint: 0xff2d6d, gs: 0.9, r: 5 },

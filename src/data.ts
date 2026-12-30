@@ -1371,6 +1371,82 @@ Object.assign(COMBOS, {
   doubleshot: { name: 'Double Shot', req: ['espresso', 'overclock'], desc: 'Fire another 15% faster.' },
 } satisfies Record<string, ComboDef>);
 
+// ---- the junk mech and friends
+Object.assign(ITEMS, {
+  mech: {
+    name: 'Junk Mech',
+    rarity: 'legendary',
+    desc: 'Gadget. Climb in for 8 seconds. Nothing can hurt you. Hold fire to spam rockets.',
+    use: true,
+    cd: 55,
+  },
+  copier: {
+    name: 'Photocopier',
+    rarity: 'epic',
+    desc: 'Gadget. A paper copy of you fires along with you for 6 seconds.',
+    use: true,
+    cd: 30,
+  },
+  mouse: {
+    name: 'Wind-up Mouse',
+    rarity: 'common',
+    desc: 'Gadget. Runs to the nearest enemy and blows up.',
+    use: true,
+    cd: 11,
+  },
+  tipjar: {
+    name: 'Tip Jar',
+    rarity: 'common',
+    desc: 'Clearing a room pays 1 scrap for every 10 you hold. Up to 5.',
+  },
+  penny: { name: 'Lucky Penny', rarity: 'common', desc: 'A spin that wins nothing gives half your scrap back.' },
+  shoplist: { name: 'Shopping List', rarity: 'common', desc: 'The first thing you buy in each shop is half price.' },
+  magnifier: { name: 'Magnifying Glass', rarity: 'rare', desc: 'Stand by a chest to see what is inside.' },
+  shell: {
+    name: 'Turtle Shell',
+    rarity: 'rare',
+    desc: 'Blocks a hit from behind. Ready again after 6 seconds.',
+  },
+  lastshot: { name: 'Grand Finale', rarity: 'common', desc: 'The last shot of every clip hits 4 times as hard.' },
+  juggle: {
+    name: 'Quick Hands',
+    rarity: 'rare',
+    desc: 'Switch guns and your next shot hits twice as hard. Once every 2 seconds.',
+  },
+  cable: {
+    name: 'Jumper Cable',
+    rarity: 'rare',
+    desc: 'Setting off an EMP takes 15 seconds off your gadget.',
+  },
+} satisfies Record<string, ItemDef>);
+Object.assign(COMBOS, {
+  bookends: {
+    name: 'Bookends',
+    req: ['firstshot', 'lastshot'],
+    desc: 'The first and last shot of a clip pass through everything.',
+  },
+  interest: { name: 'Interest', req: ['tipjar', 'piggy'], desc: 'Tip Jar pays up to 10.' },
+  housemoney: {
+    name: 'House Money',
+    req: ['penny', 'luckycog'],
+    desc: 'A spin that wins nothing gives all your scrap back.',
+  },
+  bigspender: {
+    name: 'Bargain Bin',
+    req: ['shoplist', 'coupon'],
+    desc: 'The first thing you buy in each shop costs a quarter.',
+  },
+  snapping: {
+    name: 'Snapping Turtle',
+    req: ['shell', 'thorns'],
+    desc: 'When Turtle Shell blocks a hit, spikes fly out.',
+  },
+  mice: { name: 'Three Mice', req: ['mouse', 'powderkeg'], desc: 'Wind-up Mouse brings two friends.' },
+  juggler: { name: 'Juggler', req: ['juggle', 'loader'], desc: 'The gun you put away reloads itself.' },
+  twins: { name: 'Double Sided', req: ['copier', 'twinbarrel'], desc: 'Photocopier makes two copies.' },
+  fulltank: { name: 'Full Tank', req: ['mech', 'battery'], desc: 'Junk Mech runs for 12 seconds.' },
+} satisfies Record<string, ComboDef>);
+
 /**
  * Transformations. Hold three things from one family and the robot changes: a new look and one small bonus.
  * `of` lists the guns and items that count.
@@ -1408,7 +1484,7 @@ export const FORMS: Record<string, FormDef> = {
   },
   highroller: {
     name: 'High Roller',
-    of: ['luckycog', 'horseshoe', 'dice', 'luckyrounds', 'piggy', 'lucky7', 'coin'],
+    of: ['luckycog', 'horseshoe', 'dice', 'luckyrounds', 'piggy', 'lucky7', 'coin', 'penny', 'tipjar'],
     desc: 'You turn gold. Every kill drops 1 more scrap.',
     tint: 0xffe08a,
     css: '#ffd76a',

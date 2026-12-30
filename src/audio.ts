@@ -152,6 +152,14 @@ const SFX: Record<string, () => void> = {
     tone('triangle', 1200, 200, 0.2, 0.2);
     noise(0.1, 0.1, 3000, 2, 'bandpass');
   },
+  rocket() {
+    noise(0.16, 0.16, 1500, 0.8, 'bandpass', 0, 420);
+    tone('sine', 190, 90, 0.09, 0.12);
+  },
+  step() {
+    tone('sine', 95, 48, 0.12, 0.3);
+    noise(0.05, 0.08, 700);
+  },
   thump() {
     tone('sine', 220, 70, 0.16, 0.36);
     noise(0.07, 0.14, 900);
@@ -400,6 +408,8 @@ const SFX: Record<string, () => void> = {
 const GAP: Record<string, number> = {
   whoosh: 150,
   clank: 70,
+  rocket: 60,
+  step: 90,
   thunder: 300,
   disco: 70,
   graze: 40,

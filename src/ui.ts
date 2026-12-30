@@ -151,10 +151,11 @@ const BULLET_ITEMS = [
   'dice',
   'rearguard',
   'firstshot',
+  'lastshot',
   'moodring',
 ];
 // items that can be used up for a while. Their icon goes dim until they are ready again.
-const READY_ITEMS = ['lid', 'battery', 'keyring'];
+const READY_ITEMS = ['lid', 'battery', 'keyring', 'shell', 'juggle'];
 
 export class UIScene extends Phaser.Scene {
   /** what the HUD last drew */
@@ -1721,7 +1722,11 @@ export class UIScene extends Phaser.Scene {
     // your bullet upgrades, as a row of small icons under the counters
     const mods = BULLET_ITEMS.concat(READY_ITEMS).filter((id) => pl.items.includes(id)),
       off = (id: string) =>
-        (id === 'lid' && g.lidLeft <= 0) || (id === 'battery' && g.batteryUsed) || (id === 'keyring' && !!g.masterUsed),
+        (id === 'lid' && g.lidLeft <= 0) ||
+        (id === 'battery' && g.batteryUsed) ||
+        (id === 'keyring' && !!g.masterUsed) ||
+        (id === 'shell' && pl.shellCd > 0) ||
+        (id === 'juggle' && pl.juggleCd > 0),
       mk = mods.map((id) => id + (off(id) ? '-' : '')).join(',') + (mods.includes('moodring') ? pl.mood : '');
     if (mk !== this.modKey) {
       const grew = mods.length > this.modIcons.length;

@@ -31,6 +31,8 @@ import { Player } from './player.js';
 import { spawnEnemy, updateEnemy, ENEMY_TINT } from './enemies.js';
 import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
+import { endMech, updateCopies, updateMice } from './gadgets.js';
+import type { Copy, Mouse } from './gadgets.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
 import type { Dare } from './npcs.js';
 import { saveRun, clearRun, setSandbox } from './save.js';
@@ -97,6 +99,8 @@ interface Loot {
 }
 
 interface Chest {
+  /** what is inside, once someone has looked (Magnifying Glass) */
+  loot?: Loot;
   x: number;
   y: number;
   rarity: RarityId;
@@ -121,6 +125,8 @@ interface SlotMachine {
   busy: boolean;
   /** spins in a row that paid nothing */
   dry: number;
+  /** what the last spin cost */
+  paid?: number;
   spr: Image;
   f?: boolean;
 }
@@ -203,6 +209,12 @@ export class GameScene extends Phaser.Scene {
   /** Disco Ball: seconds of coloured lights left */
   discoT = 0;
   /** Scrap Storm: seconds left, and the timers for the light rain and the heavy hits */
+  /** wind-up mice on the loose, and paper copies of you */
+  mice: Mouse[] = [];
+  copies: Copy[] = [];
+  copyT = 0;
+  /** Shopping List: the first buy on this level is still to come */
+  firstBuy = true;
   stormT = 0;
   stormRain = 0;
   stormCd = 0;
@@ -290,6 +302,10 @@ export class GameScene extends Phaser.Scene {
     this.slowT = 0;
     this.discoT = 0;
     this.stormT = 0;
+    this.mice = [];
+    this.copies = [];
+    this.copyT = 0;
+    this.firstBuy = true;
     this.peels = [];
     this.jamT = 0;
     this.camKX = 0;
@@ -2336,6 +2352,19 @@ export class GameScene extends Phaser.Scene {
       if (pl.combos.has('porcupine')) this.spikes(pl.x, pl.y - 7);
       return;
     }
+    if (pl.items.includes('shell') && pl.shellCd <= 0) {
+      // Turtle Shell: did it come from behind? Behind is the side you are not aiming at. (A fall comes from no side.)
+      const off = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(sy - (pl.y - 7), sx - pl.x) - pl.aim));
+      if (off > 1.75 && Math.hypot(sx - pl.x, sy - (pl.y - 7)) > 7.5) {
+        pl.shellCd = 6;
+        pl.invT = 0.6;
+        sfx('catch');
+        this.fx.text(pl.x, pl.y - 22, 'BLOCKED', '#5cc4aa', 9);
+        this.fx.sparks(sx, sy, 0x5cc4aa, 8);
+        if (pl.combos.has('snapping')) this.spikes(pl.x, pl.y - 7);
+        return;
+      }
+    }
     if (free) pl.invT = 1.15;
     else {
       pl.damage(n);
@@ -3185,6 +3214,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.toast('ROOM CLEAR', '#9af0c8');
     showVisitor(this, r);
+    if (pl.items.includes('tipjar')) {
+      const n = Math.min(pl.combos.has('interest') ? 10 : 5, Math.floor(pl.scrap / 10));
+      for (let i = 0; i < n; i++) this.spawnPickup('scrap', pl.x, pl.y - 4, 1);
+      if (n) this.fx.text(pl.x, pl.y - 34, 'TIPS +' + n, '#ffd76a', 9);
+    }
     if (pl.items.includes('lunch') && pl.hp < pl.maxHp) {
       pl.hp = Math.min(pl.maxHp, pl.hp + (pl.combos.has('packed') ? 2 : 1));
       sfx('heart');
@@ -3304,7 +3338,7 @@ export class GameScene extends Phaser.Scene {
         (free ? 'Open ' : 'Unlock ') +
         R.chest +
         ': ' +
-        c.kind +
+        (this.player.items.includes('magnifier') ? this.lootName(this.chestLoot(c)) : c.kind) +
         (free ? '' : masterFree() ? '  (Master Key)' : '  (1 key)'),
       color: R.css,
       use: () => this.openChest(c),
@@ -3331,7 +3365,7 @@ export class GameScene extends Phaser.Scene {
     if (c.lock) c.lock.destroy();
     if (c.lockEv) c.lockEv.remove();
     // now and then a locked chest bites back. Beat it and the prize is still yours.
-    if (!c.free && !c.starter && this.floor >= 2 && !this.activeRoom && Math.random() < 0.12) {
+    if (!c.free && !c.starter && this.floor >= 2 && !this.activeRoom && !c.loot && Math.random() < 0.12) {
       this.tweens.killTweensOf(c.glow);
       c.glow.destroy();
       c.shadow.destroy();
@@ -3351,7 +3385,13 @@ export class GameScene extends Phaser.Scene {
     sfx('chest');
     this.fx.sparks(c.x, c.y - 8, R.color, 12);
     this.fx.glow(c.x, c.y - 8, R.color, 1.4, 300);
-    const loot = c.starter
+    const loot = this.chestLoot(c);
+    this.lootReel(c.x, c.y - 34, loot, c.rarity);
+  }
+  /** What a chest holds. It is picked once, the first time someone looks or opens it. */
+  chestLoot(c: Chest): Loot {
+    if (c.loot && !(c.loot.id && this.player.has(c.loot.id))) return c.loot;
+    c.loot = c.starter
       ? {
           id: this.pickFresh(
             ['rivet', 'scatter', 'quacker', 'toaster', 'nailrack', 'stapler', 'bolter', 'ricochet', 'pulse'].filter(
@@ -3360,7 +3400,10 @@ export class GameScene extends Phaser.Scene {
           ),
         }
       : this.rollLoot(c.rarity, c.kind);
-    this.lootReel(c.x, c.y - 34, loot, c.rarity);
+    return c.loot;
+  }
+  lootName(l: Loot): string {
+    return l.id ? itemName(l.id) : l.scrap + ' scrap';
   }
   // The prize is decided up front. The reel is the show.
   // Picks from a list, but skips what you were given lately (this run or the last few), so chests do not repeat.
@@ -3614,7 +3657,13 @@ export class GameScene extends Phaser.Scene {
       const tag = ptext(this, Math.round(x), Math.round(y + 3), String(s.price), { px: 1, color: '#ffc93c' })
         .setOrigin(0.5, 0)
         .setDepth(y + 1);
-      const cost = () => Math.round(s.price * (this.player.items.includes('coupon') ? 0.75 : 1));
+      const cost = () => {
+        const p = this.player;
+        // Shopping List: only the first thing you buy
+        if (this.firstBuy && p.items.includes('shoplist'))
+          return Math.ceil(s.price * (p.combos.has('bigspender') ? 0.25 : 0.5));
+        return Math.round(s.price * (p.items.includes('coupon') ? 0.75 : 1));
+      };
       const entry = { tag, cost, shown: s.price };
       this.shopTags.push(entry);
       const clear = () => {
@@ -3669,6 +3718,7 @@ export class GameScene extends Phaser.Scene {
             return;
           }
           pl.scrap -= price;
+          this.firstBuy = false;
           sfx('buy');
           if (s.kind === 'heart') pl.hp = Math.min(pl.maxHp, pl.hp + 2);
           if (s.kind === 'key') pl.keys++;
@@ -3913,7 +3963,8 @@ export class GameScene extends Phaser.Scene {
       sfx('deny');
       return;
     }
-    pl.scrap -= this.slotCost(m);
+    m.paid = this.slotCost(m);
+    pl.scrap -= m.paid;
     m.cost = Math.min(30, m.cost + 2);
     m.busy = true;
     pl.stats.spins++;
@@ -3944,7 +3995,10 @@ export class GameScene extends Phaser.Scene {
     };
     if (res.kind === 'none') {
       sfx('lose');
-      this.toast('No luck this time');
+      // Lucky Penny: a dead spin pays part of it back
+      const back = pl.items.includes('penny') ? Math.ceil((m.paid || 0) * (pl.combos.has('housemoney') ? 1 : 0.5)) : 0;
+      if (back) coins(back, 1);
+      this.toast(back ? 'No luck.  Your penny gets ' + back + ' scrap back' : 'No luck this time');
       return;
     }
     if (triple) {
@@ -4087,6 +4141,7 @@ export class GameScene extends Phaser.Scene {
     if (this.leaving) return;
     this.leaving = true;
     const pl = this.player;
+    if (pl.mechT > 0) endMech(this, true);
     pl.lockT = 9;
     pl.invT = Math.max(pl.invT, 9);
     pl.vx = pl.vy = 0;
@@ -4190,6 +4245,8 @@ export class GameScene extends Phaser.Scene {
     if (this.slowT > 0) this.slowT -= dt;
     if (this.discoT > 0) this.discoT -= dt;
     if (this.stormT > 0) this.updateStorm(dt);
+    if (this.mice.length) updateMice(this, dt);
+    if (this.copies.length) updateCopies(this, dt);
     if (this.creative) {
       // nothing runs out in the test room
       for (const g of this.player.guns) g.ammo = GUNS[g.id].ammo;

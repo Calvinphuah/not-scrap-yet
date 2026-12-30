@@ -395,6 +395,7 @@ export interface Enemy {
   prize?: { rarity: RarityId; kind: string };
   /** Guard Saw: when it last cut this enemy */
   sawAt?: number;
+  crushAt?: number;
   /** Snatcher: the scrap it is running off with */
   loot?: number;
   /** Mender: the enemy it is mending */

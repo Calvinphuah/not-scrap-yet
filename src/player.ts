@@ -5,6 +5,7 @@ import { markFound } from './book.js';
 import { rollToPointer } from './keys.js';
 import { ITEMS as ITEM_DEFS, GUNS, COMBOS, WILD_POOL, D, FORMS, formsFor } from './data.js';
 import { sfx } from './audio.js';
+import { copyAim, drawMech, makeCopies, releaseMice, startMech, updateMech } from './gadgets.js';
 import type { Bullet, Enemy, GunSlot, SpareGadget, Image, PlayerCarry, RunStats, ShotOptions } from './types.js';
 import type { GameScene } from './game.js';
 import type { Input } from './input.js';
@@ -33,8 +34,11 @@ const GADGET_FLASH: Record<string, [number, number, number]> = {
   cryo: [0xc9f0ff, 0.25, 450],
   mirror: [0x7ef4ff, 0.25, 350],
   storm: [0xffd76a, 0.4, 600],
+  mech: [0xffd76a, 0.3, 450],
   discoball: [0xff5d8f, 0.25, 400],
 };
+/** gadgets that would be wasted in an empty room */
+const NEEDS_ENEMIES = ['storm', 'cryo', 'bigred', 'discoball', 'mech', 'mouse', 'copier'];
 const PARTY = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 const SHELL_KINDS: Record<string, number> = { bolt: 1, rivet: 1, pellet: 1, seven: 1 };
 const FLASH_TINT: Record<string, number> = {
@@ -121,6 +125,18 @@ export class Player {
   mood = -1;
   anvilN = 0;
   hatSpr: Phaser.GameObjects.Image | null = null;
+  /** Junk Mech: seconds left inside it */
+  mechT = 0;
+  mechCd = 0;
+  mechSide = 1;
+  mechStep = 0;
+  mechSpr: Phaser.GameObjects.Image | null = null;
+  /** Turtle Shell: seconds until it can block again, and the picture on your back */
+  shellCd = 0;
+  shellSpr: Phaser.GameObjects.Image | null = null;
+  /** Quick Hands: the next shot is a strong one; seconds until the next swap counts */
+  juggleOn = false;
+  juggleCd = 0;
   /** transformations: see FORMS */
   forms = new Set<string>();
   formT = 0;
@@ -363,7 +379,7 @@ export class Player {
   }
   // invT blinks (you were just hit). safeT keeps you safe without blinking (teleports, swaps, shields).
   vulnerable() {
-    return !this.dead && this.invT <= 0 && this.safeT <= 0 && !this.rolling;
+    return !this.dead && this.invT <= 0 && this.safeT <= 0 && !this.rolling && this.mechT <= 0;
   }
   clipSize(id: string) {
     let c = GUNS[id].clip;
@@ -577,10 +593,7 @@ export class Player {
       sfx('deny');
       return;
     }
-    if (
-      (id === 'storm' || id === 'cryo' || id === 'bigred' || id === 'discoball') &&
-      !sc.enemies.some((e) => !e.dead && e.live)
-    ) {
+    if (NEEDS_ENEMIES.includes(id) && !sc.enemies.some((e) => !e.dead && e.live)) {
       sc.toast('No enemies here');
       sfx('deny');
       return;
@@ -668,6 +681,9 @@ export class Player {
       );
     }
     if (id === 'bigred') sc.bigRed();
+    if (id === 'mech') startMech(sc);
+    if (id === 'mouse') releaseMice(sc);
+    if (id === 'copier') makeCopies(sc);
     if (id === 'cryo') {
       for (const e of sc.enemies) if (!e.dead && e.live) sc.freezeEnemy(e);
       sc.fx.ring(this.x, this.y - 7, 7, 0x9fdcff, 500);
@@ -803,7 +819,19 @@ export class Player {
 
   switchTo(i: number, quiet?: boolean) {
     if (i < 0 || i >= this.guns.length || i === this.cur) return;
+    if (!quiet && this.combos.has('juggler') && !this.gun.out && this.gun.ammo > 0) {
+      // Juggler: the gun you put away fills its clip
+      const g = this.gun,
+        take = Math.min(Math.max(0, this.clipSize(g.id) - g.clip), g.ammo);
+      g.clip += take;
+      if (g.ammo !== Infinity) g.ammo -= take;
+    }
     this.cur = i;
+    if (!quiet && this.juggleCd <= 0 && this.items.includes('juggle')) {
+      this.juggleOn = true;
+      this.juggleCd = 2;
+      this.scene.fx.ring(this.x, this.y - 7, 0.8, 0xffd76a, 220, 1.8);
+    }
     this.reloadT = 0;
     this.emptyTold = false;
     this.dryTold = false;
@@ -953,8 +981,9 @@ export class Player {
     if (inp.swap && this.guns.length > 1)
       this.switchTo((this.cur + Math.sign(inp.swap) + this.guns.length) % this.guns.length);
 
-    // roll. A press slightly too early is remembered, so it never feels dropped.
-    if (inp.roll) this.rollBuf = 0.16;
+    // roll. A press slightly too early is remembered, so it never feels dropped. A mech cannot roll.
+    if (this.mechT > 0) this.rollBuf = 0;
+    else if (inp.roll) this.rollBuf = 0.16;
     if (this.rollBuf > 0) {
       this.rollBuf -= dt;
       if (!this.rolling && this.rollCdT <= 0) {
@@ -1021,8 +1050,9 @@ export class Player {
       // just climbed out of a hole: a short pause, so a held key does not walk you straight back in
       const go = this.lockT > 0 ? 0 : 1;
       if (this.lockT > 0) this.lockT -= dt;
-      this.vx += (inp.mx * go * this.speed - this.vx) * k;
-      this.vy += (inp.my * go * this.speed - this.vy) * k;
+      const sp = this.speed * (this.mechT > 0 ? 0.85 : 1);
+      this.vx += (inp.mx * go * sp - this.vx) * k;
+      this.vy += (inp.my * go * sp - this.vy) * k;
       sc.moveBox(this, this.vx * dt, this.vy * dt);
       if (sc.belts.length) sc.beltPush(this, dt);
       if (inp.mx || inp.my) this.walkT += dt;
@@ -1030,7 +1060,9 @@ export class Player {
     }
 
     // holes in the floor: a roll carries you over, walking in drops you
-    if (!this.rolling && this.hover) {
+    if (this.mechT > 0) {
+      // the mech steps right over holes
+    } else if (!this.rolling && this.hover) {
       if (sc.pitAt(this.x, this.y - 3) && Math.random() < dt * 30)
         sc.fx.embers(this.x + (Math.random() - 0.5) * 6, this.y, 0xff9a3c, 1);
     } else if (!this.rolling) {
@@ -1072,6 +1104,17 @@ export class Player {
         if (this.reloadT <= 0) this.finishReload();
       }
     } else if (inp.reload) this.startReload();
+
+    if (this.shellCd > 0) this.shellCd -= dt;
+    if (this.juggleCd > 0) this.juggleCd -= dt;
+    // in the mech, the fire button works the rockets
+    if (this.mechT > 0) {
+      updateMech(sc, dt, inp.fire && !this.dead);
+      if (inp.emp) this.useEmp();
+      this.itemTick(dt);
+      this.draw(dt);
+      return;
+    }
 
     // shooting
     const g = this.gun,
@@ -1152,6 +1195,11 @@ export class Player {
     }
     this.emps--;
     sc.empBlast(this.x, this.y - 6);
+    if (this.items.includes('cable') && this.gadget && this.gadgetCd > 0) {
+      this.gadgetCd = Math.max(0, this.gadgetCd - 15);
+      sc.fx.icon(this.x, this.y - 30, 'it_cable', 2);
+      sc.fx.text(this.x, this.y - 22, this.gadgetCd > 0 ? '-15 SEC' : 'GADGET READY', '#7ef4ff', 9);
+    }
     if (this.combos.has('storm')) {
       for (const e of sc.enemies) {
         if (e.dead || Math.hypot(e.x - this.x, e.y - this.y) > 230) continue;
@@ -1209,8 +1257,13 @@ export class Player {
         }
     }
     // Opening Round: the first shot out of a full clip
-    const opener = this.opening && !free && this.odT <= 0 && g.clip >= this.clipSize(g.id);
+    const clip = this.clipSize(g.id),
+      opener = this.opening && !free && this.odT <= 0 && clip >= 3 && g.clip >= clip;
     if (this.odT <= 0 && !free) g.clip--;
+    // Grand Finale: the last one in the clip. Guns that hold one or two shots would only have last shots.
+    const finale = !free && this.odT <= 0 && clip >= 3 && g.clip === 0 && this.items.includes('lastshot'),
+      juggled = this.juggleOn && !free;
+    if (juggled) this.juggleOn = false;
     if (!free) {
       this.burstCharge = charge;
       if (def.burst) {
@@ -1308,6 +1361,8 @@ export class Player {
     }
     if (id === 'recycler') dmgMul *= 1 + 0.25 * Math.min(8, this.streak);
     if (opener) dmgMul *= C.has('quickdraw') ? 5 : 3;
+    if (finale) dmgMul *= 4;
+    if (juggled) dmgMul *= 2;
     // Steady Hands: planted feet, harder hits
     const planted = this.steady && Math.hypot(this.vx, this.vy) < 14;
     if (planted) dmgMul *= 1.4;
@@ -1372,7 +1427,7 @@ export class Player {
         // a held beam hits many times a second, so each touch carries only part of an upgrade
         weight = held ? 0.2 : 1,
         color =
-          luckyShot || opener
+          luckyShot || opener || finale
             ? 0xffd76a
             : M.sauce || this.mood === 0
               ? 0xff9a3c
@@ -1417,6 +1472,21 @@ export class Player {
             end = segs[0];
           sc.explode(t ? t.x : end.x2, t ? t.y - t.oy : end.y2, 30, (hitDmg / weight) * 1.5, true, null);
           bomb = false;
+        }
+        for (const c of sc.copies) {
+          const ca = copyAim(sc, c) + off,
+            path = castBeam(sc, c.x, c.y - 6, ca, {
+              range,
+              bounces: (src.bounce || 0) + (this.grease ? 1 : 0),
+              dmg: hitDmg,
+              width,
+              quiet: held,
+              onHit: (e) => {
+                sc.upgradeHit(e, hitDmg / weight, weight, c.x, c.y - 6);
+                return 1;
+              },
+            });
+          flashBeam(sc, fromTip(path, src.len + 2), color, width);
         }
         if (src.beam === 'pulse') flashBeam(sc, fromTip(segs, off === Math.PI ? 6 : src.len - 1), color, width);
         else {
@@ -1656,9 +1726,10 @@ export class Player {
       }
       if (scoped) o.stretch = 1.5;
       if (dice) o.scale = (o.scale || 1) * 1.35;
-      if (opener || planted) {
+      if (opener || planted || finale || juggled) {
         o.glowMul = 1.9;
-        if (opener) {
+        if ((opener || finale) && C.has('bookends')) o.pierce = 99;
+        if (opener || finale) {
           o.scale = (o.scale || 1) * 1.5;
           o.tint = 0xffd76a;
         }
@@ -1671,12 +1742,29 @@ export class Player {
       }
       if (!firstShot) firstShot = o;
       sc.bullets.fire(o);
+      // paper copies fire the same shot, from where they stand
+      if (!src.orbit)
+        for (const c of sc.copies) {
+          const ca = copyAim(sc, c);
+          sc.bullets.fire({
+            ...o,
+            x: c.x + Math.cos(ca) * 3,
+            y: c.y - 6 + Math.sin(ca) * 3,
+            angle: ca + (a - a0),
+            gun: undefined,
+            coin: false,
+          });
+        }
     }
 
     // Rear Guard: one more shot, straight back, with every upgrade the first one had
     if (this.rear && !src.orbit && !src.ring && firstShot)
       sc.bullets.fire({ ...firstShot, angle: a0 + Math.PI, coin: false, gun: undefined, hide: 7 });
     if (opener) sc.fx.text(this.x, this.y - 22, 'OPENER', '#ffd76a', 9, 10, 400);
+    if (finale) {
+      sc.fx.text(this.x, this.y - 22, 'FINALE', '#ffd76a', 9, 10, 400);
+      for (const c of PARTY) sc.fx.sparks(mx, my, c, 2, a0, 40);
+    }
     if (src.blow) sc.bullets.blow(this.x, this.y - 6, a0, 86, 0.6);
     const kick = src.kick * (full ? 2 : 1);
     this.kick = kick;
@@ -1805,6 +1893,16 @@ export class Player {
         .setPosition(this.spr.x, this.spr.y - 7)
         .setDepth(this.y + 0.2)
         .setAlpha(this.spr.alpha);
+    // Turtle Shell: it sits on your back, so you can see which side is safe. Faint while it recovers.
+    const shell = this.items.includes('shell') && !rollF && this.mechT <= 0;
+    if (shell && !this.shellSpr) this.shellSpr = sc.add.image(0, 0, 'atlas', 'it_shell');
+    if (this.shellSpr)
+      this.shellSpr
+        .setVisible(shell)
+        .setPosition(sx - cos * 7, sy - 7 - hov - sin * 4)
+        .setFlipX(left)
+        .setAlpha(this.shellCd > 0 ? 0.25 : 1)
+        .setDepth(this.y + (sin > 0.2 ? -0.7 : -0.3));
     const blink = this.invT > 0 && Math.floor(this.invT * 14) % 2 === 0;
     this.spr.setAlpha(blink ? 0.35 : 1);
     this.gunSpr.setAlpha(blink ? 0.35 : 1);
@@ -1848,6 +1946,18 @@ export class Player {
 
     // reload bar above the head
     this.bar.clear();
+    if (this.mechT > 0) {
+      // inside the mech: only the mech shows
+      this.spr.setVisible(false);
+      this.gunSpr.setVisible(false);
+      this.gunSpr2.setVisible(false);
+      if (this.hatSpr) this.hatSpr.setVisible(false);
+      if (this.jet) this.jet.setVisible(false);
+      this.chargeGlow.setVisible(false);
+      drawMech(sc);
+      return;
+    }
+    this.spr.setVisible(true);
     if (this.shieldT > 0) {
       // Bubble Shield: a ring that flickers just before it runs out
       const on = this.shieldT > 0.7 || Math.floor(this.shieldT * 12) % 2;
@@ -1883,6 +1993,8 @@ export class Player {
   die() {
     this.dead = true;
     if (this.hatSpr) this.hatSpr.setVisible(false);
+    if (this.shellSpr) this.shellSpr.setVisible(false);
+    if (this.mechSpr) this.mechSpr.setVisible(false);
     if (this.jet) this.jet.setVisible(false);
     this.spr.setVisible(false);
     this.gunSpr.setVisible(false);
