@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { castBeam, drawBeam, flashBeam } from './beams.js';
+import { markFound } from './book.js';
 // The player: movement, dodge roll, guns, items and combos.
 import { rollToPointer } from './keys.js';
 import { ITEMS as ITEM_DEFS, GUNS, COMBOS, WILD_POOL, D } from './data.js';
@@ -263,6 +264,12 @@ export class Player {
     }
     this.recalc();
     this.setGunSprite();
+    // what you hold now goes in the collection book (this also covers a run saved before the book existed)
+    for (const g of this.guns) markFound('guns', g.id);
+    for (const id of this.items) markFound('items', id);
+    if (this.gadget) markFound('items', this.gadget);
+    if (this.gadget2) markFound('items', this.gadget2.id);
+    for (const id of this.combos) markFound('combos', id);
   }
 
   save(): PlayerCarry {
@@ -380,6 +387,7 @@ export class Player {
   }
 
   addGun(id: string) {
+    markFound('guns', id);
     const have = this.guns.find((g) => g.id === id);
     if (have) {
       have.ammo = GUNS[id].ammo;
@@ -401,6 +409,7 @@ export class Player {
     this.scene.fx.text(this.x, this.y - 24, ITEM_DEFS[this.gadget].name, '#ffd76a', 9, 10, 600);
   }
   addItem(id: string) {
+    markFound('items', id);
     if (ITEM_DEFS[id].use) {
       // gadgets: one in hand and one spare. X swaps them. A third pushes the one in hand out onto the floor.
       const old = this.gadget;
@@ -458,6 +467,7 @@ export class Player {
   }
   /** Puts a dropped gun back in your hands with the ammo it had. */
   takeGun(slot: GunSlot) {
+    markFound('guns', slot.id);
     if (this.guns.some((g) => g.id === slot.id)) {
       this.addGun(slot.id); // you found another one meanwhile: this one just tops it up
       return;
@@ -628,6 +638,7 @@ export class Player {
     for (const [id, c] of Object.entries(COMBOS)) {
       if (this.combos.has(id) || !c.req.every((r) => this.has(r))) continue;
       this.combos.add(id);
+      markFound('combos', id);
       this.scene.onCombo(id);
       this.recalc();
     }

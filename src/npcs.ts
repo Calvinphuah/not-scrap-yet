@@ -4,6 +4,7 @@
 
 import { GUNS, D, RARITY_UP, TILE, pickVisitor } from './data.js';
 import { sfx } from './audio.js';
+import { markFound } from './book.js';
 import { ptext } from './ptext.js';
 import type { Room } from './types.js';
 import type { GameScene } from './game.js';
@@ -116,6 +117,7 @@ export function showVisitor(sc: GameScene, r: Room) {
         used = 1;
         const lvl = pl.gun.lvl || 0;
         pl.guns[pl.cur] = { id: to, clip: pl.clipSize(to), ammo: GUNS[to].ammo, lvl };
+        markFound('guns', to);
         pl.dropCombos();
         pl.checkCombos();
         sfx('legendary');

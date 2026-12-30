@@ -4,6 +4,8 @@ import { VIEW_W, VIEW_H } from './data.js';
 import { buildArt } from './art.js';
 import { initAudio, sfx } from './audio.js';
 import { loadRun } from './save.js';
+import { bookLine, openBook } from './bookui.js';
+import type { BookView } from './bookui.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
 import { onAnyKey, moveName, keyName } from './keys.js';
 
@@ -150,11 +152,32 @@ export class TitleScene extends Phaser.Scene {
         this.scene.start('Game', saved ? { floor: saved.floor, carry: saved.carry } : { floor: 1 }),
       );
     };
-    this.input.once('pointerdown', go);
-    const off = onAnyKey(() => {
+    // the collection book can be read from here: C, or a click on its line
+    this.book = null;
+    const openIt = () => {
+      initAudio();
+      sfx('tick');
+      this.book = openBook(this, () => {
+        this.book = null;
+      });
+    };
+    const bookT = ptext(this, 12, H - 12, 'C:  ' + bookLine(), { color: '#7ef4ff' }).setOrigin(0, 1);
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.book) this.book.click(p.x, p.y);
+      else if (p.x < bookT.width + 24 && p.y > H - 34) openIt();
+      else go();
+    });
+    const off = onAnyKey((code) => {
+      if (this.book || going) return;
+      if (code === 'KeyC') return openIt();
       off();
       go();
     });
     this.events.once('shutdown', off);
+  }
+  /** the collection book, while it is open */
+  book: BookView | null = null;
+  override update() {
+    if (this.book) this.book.update();
   }
 }

@@ -1346,6 +1346,36 @@ export const THEMES: ThemeDef[] = [
     must: ['flick', 'miner'],
   }, // core gate
 ];
+/** One line per enemy for the collection book: what it does, and what to do about it. */
+export const ENEMY_TIPS: Record<string, string> = {
+  scuttler: 'Runs straight at you and speeds up when close. Back away and keep shooting.',
+  drone: 'Flies, so holes do not stop it. Keeps its distance and fires. Keep moving sideways.',
+  spitter: 'Walks up, stops, then fires three quick spreads. Step aside when it stops.',
+  boiler: 'Stops and throws a full ring of shots. Roll through the ring, or stand far back.',
+  ram: 'Beeps, then charges in a straight line. Step aside and it runs into the wall.',
+  lancer: 'A red sight follows you, then locks. When the line turns bright, roll.',
+  popper: 'Runs at you and blows up into a ring of shots. Kill it while it is far away.',
+  sprinkler: 'Never moves. Sprays shots in a slow spin. Use cover, or kill it first.',
+  miner: 'Flies and drops timed mines where you are heading. Change direction often.',
+  blob: 'Slow and tough. Splits into Mites when it dies, so save some shots.',
+  mite: 'Tiny and quick. They come out of a dead Blob. One hit each.',
+  guard: 'Does not shoot. It shields the friend next to it, so break the Guard first.',
+  flick: 'Blinks to a new spot, flashes, then fires a fan. Shoot it while it flashes.',
+  buzz: 'A flying bomb. Shoot it down early and it blows up the enemies next to it.',
+  snatch: 'Takes a handful of your scrap and runs. Catch it to get the scrap back, and more.',
+  mend: 'Stays at the back and heals the most hurt enemy. Deal with it first.',
+  snapper: 'A locked chest that bites. It creeps, then lunges. Beat it and the prize is still yours.',
+  pylon: 'Holds up a boss shield. Break every pylon and the boss is stunned for a moment.',
+  boss: 'Spirals, rings and crosses of shots, and it calls for help. Keep circling it.',
+  boss2: 'Curling rings, a wall of shots with one gap, and slow orbs that bounce. Look for the gap.',
+  boss4: 'A wide lane shows where it will charge. Get out of the lane, then hit it while it rests.',
+  boss5: 'Pulls you in, and its shots turn round and come back. A roll breaks the pull.',
+  boss6: 'Jumps out of sight. Watch the shadow: when it stops moving, get away from it.',
+  boss7: 'A thin line shows where each laser will burn. Roll through a beam, or stand behind a pillar.',
+  boss3:
+    'Blinks next to you, cages you in a ring with two doors, and sweeps the floor. It does not go down the first time.',
+};
+
 // Levels 1 to 4 each get a different boss, in an order that is shuffled for every run. The Warden always holds level 5.
 export const BOSS_POOL = ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7']; // four of these six guard levels 1 to 4, in a new order every run
 export function newBossOrder() {

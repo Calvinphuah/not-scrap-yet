@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { bookLine, openBook } from './bookui.js';
+import type { BookView } from './bookui.js';
 // Heads-up display. Everything sits on a 2px grid so it matches the pixel art in the world.
 import {
   VIEW_W,
@@ -186,6 +188,10 @@ export class UIScene extends Phaser.Scene {
   resumeT!: PText;
   pauseC!: Container;
   setOpenBtn!: Rect;
+  bookBtn!: Rect;
+  bookBtnT!: PText;
+  /** the collection book, while it is open */
+  book: BookView | null = null;
   slotC!: Container;
   slotMsg!: PText;
   reels!: Image[];
@@ -414,6 +420,10 @@ export class UIScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       initAudio();
+      if (this.book) {
+        this.book.click(p.x, p.y);
+        return;
+      }
       if (this.skipEscape) {
         this.skipEscape();
         return;
@@ -453,6 +463,10 @@ export class UIScene extends Phaser.Scene {
           sfx('tick');
           this.refreshSettings();
         }
+        return;
+      }
+      if (this.paused && inside(this.bookBtn)) {
+        this.openBook();
         return;
       }
       if (this.paused && inside(this.setOpenBtn)) {
@@ -751,7 +765,10 @@ export class UIScene extends Phaser.Scene {
     this.setOpenBtn = { x: W - 32 - 150, y: 34, w: 150, h: 30 };
     panel(g, this.setOpenBtn.x, this.setOpenBtn.y, 150, 30, { alpha: 1, fill: 0x1c2233, border: 0xffd866 });
     T(W - 32 - 75, 49, 'SETTINGS', { color: GOLD }).setOrigin(0.5);
-    this.resumeT = T(W - 32 - 166, 50, '', { color: DIM }).setOrigin(1, 0.5);
+    this.bookBtn = { x: W - 32 - 150 - 8 - 196, y: 34, w: 196, h: 30 };
+    panel(g, this.bookBtn.x, this.bookBtn.y, this.bookBtn.w, 30, { alpha: 1, fill: 0x1c2233, border: 0x7ef4ff });
+    this.bookBtnT = T(this.bookBtn.x + 98, 49, '', { color: '#7ef4ff' }).setOrigin(0.5);
+    this.resumeT = T(this.bookBtn.x - 14, 50, '', { color: DIM }).setOrigin(1, 0.5);
     this.bagG = this.add.graphics();
     c.add(this.bagG);
     this.bagIcons = [];
@@ -808,6 +825,7 @@ export class UIScene extends Phaser.Scene {
       g = this.bagG;
     g.clear();
     this.resumeT.setText(keyName('inv') + ' or Esc: back      ' + keyName('map') + ': map');
+    this.bookBtnT.setText('C:  ' + bookLine());
     this.ctrlLine.setText(
       moveName() +
         ' move    ' +
@@ -939,8 +957,17 @@ export class UIScene extends Phaser.Scene {
       if (has) y += b.height + 8;
     });
   }
+  /** Opens the collection book over the inventory. */
+  openBook() {
+    if (this.book) return;
+    sfx('tick');
+    this.book = openBook(this, () => {
+      this.book = null;
+    });
+  }
   setPaused(on: boolean) {
     this.paused = on;
+    if (!on && this.book) this.book.close();
     if (!on) this.openSettings(false);
     if (on) {
       this.refreshPause();
@@ -1452,7 +1479,8 @@ export class UIScene extends Phaser.Scene {
 
     if (hit('full')) toggleFull(() => this.toast('Full screen is blocked in this view'));
     this.muteT.setText(isMuted() ? 'Sound is off (see Settings)' : '');
-    if (this.skipEscape) {
+    if (this.book) this.book.update();
+    else if (this.skipEscape) {
       if (hitCode('Enter') || hitCode('Escape')) this.skipEscape();
     } else if (this.overOn) {
       if (this.overReady && (hit('reload') || hitCode('Enter'))) g.restartRun();
@@ -1475,9 +1503,10 @@ export class UIScene extends Phaser.Scene {
       }
     } else if (this.paused) {
       if (hit('pause') || hit('inv')) this.setPaused(false);
+      else if (hitCode('KeyC')) this.openBook();
     } else if (hit('pause')) this.openMenu();
     else if (hit('inv') && !g.over && !g.leaving) this.setPaused(true);
-    if (this.paused && !this.setOn) {
+    if (this.paused && !this.setOn && !this.book) {
       const p = this.input.activePointer,
         sl = this.invSlots.find((o) => p.x >= o.x && p.x < o.x + o.w && p.y >= o.y && p.y < o.y + o.h);
       if (sl) this.showDetail(sl);

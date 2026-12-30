@@ -23,6 +23,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Guns**: 38, from common to legendary, including charge weapons, laser beams that bounce off walls, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
 - **Combos**: 47 pairings of guns and items that unlock extra effects.
+- **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
 - **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
@@ -67,6 +68,7 @@ src/main.ts       entry: Phaser setup
 src/scenes.ts     boot and title screens
 src/game.ts       the run: rooms, combat, loot, shop, boss arena logic
 src/enemies.ts    enemy and boss behaviour
+src/book.ts, src/bookui.ts   the collection book: what is kept, and its screen
 src/npcs.ts       the characters you can meet
 src/beams.ts      laser beams
 src/save.ts       keeping a run across a refresh

@@ -63,6 +63,11 @@ const EXTRA: Partial<Record<Action, string[]>> = {
   pause: ['Escape'],
 };
 const FIXED = [
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyC',
   'Digit1',
   'Digit2',
   'Digit3',

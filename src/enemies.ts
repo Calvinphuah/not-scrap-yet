@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { castBeam, distToSeg, drawBeam } from './beams.js';
+import { markFound } from './book.js';
 // Enemies and the boss. Each type has a small state machine.
 import { ENEMIES, D, TILE } from './data.js';
 import { sfx } from './audio.js';
@@ -63,6 +64,7 @@ export const ENEMY_TINT: Record<string, number> = {
 };
 
 export function spawnEnemy(sc: GameScene, type: string, x: number, y: number, elite?: boolean) {
+  markFound('enemies', type); // you have met it now: it goes in the collection book
   const def = ENEMIES[type];
   const hpMul = 1 + 0.4 * (sc.floor - 1);
   const e = {
