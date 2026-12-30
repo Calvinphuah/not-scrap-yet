@@ -521,8 +521,12 @@ export class UIScene extends Phaser.Scene {
         return;
       }
       // the "Esc: menu" label is a button too, for when the key is taken by something else
+      // (not while a menu or the map is open: it sits under the Music buttons there)
       if (
         !p.wasTouch &&
+        !this.setOn &&
+        !this.paused &&
+        !this.mapOn &&
         p.x > this.menuT.x - 84 &&
         p.x <= this.menuT.x &&
         p.y >= this.menuT.y - 4 &&
