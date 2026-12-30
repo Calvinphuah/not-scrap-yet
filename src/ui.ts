@@ -47,7 +47,7 @@ import {
 import { ptext, panel, logoTexture } from './ptext.js';
 import { playEscape } from './escape.js';
 import type { PText, PTextOptions } from './ptext.js';
-import { fitCamera, grid } from './res.js';
+import { fitCamera, grid, setSharp, sharpOn } from './res.js';
 import type { Action } from './keys.js';
 import type { Room, RoomType, SlotResult } from './types.js';
 import type { GameScene } from './game.js';
@@ -1451,6 +1451,26 @@ export class UIScene extends Phaser.Scene {
         n,
         () => setShake(i),
         () => shakeLevel() === i,
+      ),
+    );
+    // drawing twice as fine looks cleaner on big screens and costs some speed
+    T(X, 385, 'Sharp').setOrigin(0, 0.5);
+    ['Auto', 'Off'].forEach((n, i) =>
+      btn(
+        X + 76 + i * 70,
+        372,
+        66,
+        26,
+        n,
+        () => {
+          setSharp(this.game, i === 0);
+          this.setMsg
+            .setText(
+              i ? 'Plain drawing: the fastest.' : 'Sharper on big screens. Goes off by itself if the game is slow.',
+            )
+            .setColor(DIM);
+        },
+        () => sharpOn() === (i === 0),
       ),
     );
     btn(W - 32 - 150, H - 62, 150, 30, 'BACK', () => this.openSettings(false));

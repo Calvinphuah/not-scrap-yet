@@ -8,6 +8,13 @@ import { VIEW_H, VIEW_W } from './data.js';
 export let RES = wanted();
 /** set when this computer turned out too slow for the finer drawing */
 let slow = false;
+/** the player can switch the finer drawing off in Settings */
+let sharp = true;
+try {
+  sharp = localStorage.getItem('scrapvault.sharp') !== '0';
+} catch {
+  /* storage may be off */
+}
 const cams = new Map<Phaser.Cameras.Scene2D.Camera, number>();
 
 /** width of the picture on the real screen, in real dots */
@@ -18,7 +25,7 @@ function wanted(): 1 | 2 {
   // for tests: ?debug&res=1 or ?debug&res=2
   const q = new URLSearchParams(window.location.search);
   if (q.has('debug') && q.has('res')) return q.get('res') === '2' ? 2 : 1;
-  return realWidth() > VIEW_W * 1.1 ? 2 : 1;
+  return sharp && realWidth() > VIEW_W * 1.1 ? 2 : 1;
 }
 
 /** Every scene calls this once: its camera then shows the 960 x 540 grid (or the world, `zoom` times bigger). */
@@ -47,6 +54,19 @@ function apply(game: Phaser.Game, res: 1 | 2) {
   game.canvas.style.imageRendering = even || RES === 1 ? 'pixelated' : 'auto';
 }
 
+export const sharpOn = (): boolean => sharp;
+/** Settings: finer drawing when the computer keeps up (true), or never (false). */
+export function setSharp(game: Phaser.Game, on: boolean) {
+  sharp = on;
+  slow = false;
+  try {
+    localStorage.setItem('scrapvault.sharp', on ? '1' : '0');
+  } catch {
+    /* storage may be off */
+  }
+  apply(game, wanted());
+}
+
 /** Follows the window size, and steps down if the game runs slowly for a while. */
 export function watchRes(game: Phaser.Game) {
   apply(game, RES as 1 | 2);
@@ -73,13 +93,14 @@ export function watchRes(game: Phaser.Game) {
     if (before) {
       // we stepped down: did it help? If not, the screen or battery saver is the limit, so go back
       done = true;
-      if (fps < before * 1.2) {
+      if (fps < before * 1.1 && sharp) {
         slow = false;
         apply(game, wanted());
       }
       return;
     }
-    bad = RES === 2 && fps < 45 ? bad + 1 : 0;
+    // (a healthy game runs at the screen's 60 or more: anything clearly under that is worth a try without)
+    bad = RES === 2 && fps < 54 ? bad + 1 : 0;
     if (bad >= 2) {
       before = fps;
       slow = true;
