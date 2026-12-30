@@ -211,6 +211,11 @@ export class GameScene extends Phaser.Scene {
   snaps: Chest[] = [];
   crackRoom = -1;
   crackAt: { x: number; y: number }[] = [];
+  /** the hidden room, while it is still hidden: which tiles to draw as blank wall, and how to draw them again after */
+  hid: Uint8Array | null = null;
+  secret: Room | null = null;
+  repaint: ((x: number, y: number) => void) | null = null;
+  addLamps: ((r: Room) => void) | null = null;
   /** the laser vault of this level, if it has one */
   trap: { r: Room; c: Chest; t: number; off?: boolean } | null = null;
   /** the scrapped units lying about in the Scrapyard */
@@ -332,6 +337,8 @@ export class GameScene extends Phaser.Scene {
     this.pending = 0;
     this.waves = [];
     this.snaps = [];
+    this.hid = null;
+    this.secret = null;
     this.cracks = 0;
     this.crackRoom = -1;
     this.crackAt = [];
@@ -1228,7 +1235,32 @@ export class GameScene extends Phaser.Scene {
     const { W, H, grid } = this,
       rooms = this.level.rooms,
       rng = this.rng;
-    const get = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H ? grid[y * W + x] : 0);
+    // The hidden room, its corridor and its doorway are drawn as if they were not there: plain wall where the
+    // doorway is, nothing behind it. (Walls are every tile within two of a floor, so the same rule is used here.)
+    const sec = rooms.find((r) => r.type === 'secret'),
+      secFrom = sec ? rooms[sec.links[0]] : null,
+      secDoor = sec && secFrom ? secFrom.doors.find((d) => d.to === sec.id) : null;
+    this.hid = null;
+    if (sec && secDoor) {
+      const hid = (this.hid = new Uint8Array(W * H)),
+        stack = [sec.my * W + sec.mx];
+      for (const t of secDoor.tiles) hid[t.y * W + t.x] = 1;
+      while (stack.length) {
+        const i = stack.pop()!;
+        if (hid[i] || grid[i] !== 1) continue;
+        hid[i] = 1;
+        stack.push(i - 1, i + 1, i - W, i + W);
+      }
+      this.secret = sec;
+    }
+    const raw = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H ? grid[y * W + x] : 0);
+    const shown = (x: number, y: number) => raw(x, y) === 1 && !this.hid![y * W + x];
+    const get = (x: number, y: number) => {
+      if (!this.hid) return raw(x, y);
+      if (shown(x, y)) return 1;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (shown(x + i, y + j)) return 2;
+      return 0;
+    };
     this.roomIdx = new Int8Array(W * H).fill(-1);
     for (const r of rooms)
       for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) this.roomIdx[y * W + x] = r.id;
@@ -1241,10 +1273,10 @@ export class GameScene extends Phaser.Scene {
     const doorTiles = new Set<number>();
     for (const r of rooms) for (const d of r.doors) for (const t of d.tiles) doorTiles.add(t.y * W + t.x);
 
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
+    const paint = (x: number, y: number, rng: () => number) => {
+      {
         const i = y * W + x,
-          v = grid[i];
+          v = get(x, y);
         if (v === 1) {
           let idx;
           const rid = this.roomIdx[i],
@@ -1284,13 +1316,21 @@ export class GameScene extends Phaser.Scene {
           }
         }
       }
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) paint(x, y, rng);
+    this.repaint = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      ground.removeTileAt(x, y);
+      over.removeTileAt(x, y);
+      paint(x, y, Math.random);
+    };
 
     // lamps. (The wide light on the floor is the first thing to go on a slow computer.)
     const pools: Image[] = [];
     const goLite = () => pools.forEach((p) => p.setVisible(!lite));
     this.game.events.on('lite', goLite);
     this.events.once('shutdown', () => this.game.events.off('lite', goLite));
-    for (const r of rooms)
+    const lampsFor = (r: Room) => {
       for (const l of r.lamps) {
         const lx = l.x * TILE + 8,
           ly = l.y * TILE + 8;
@@ -1321,6 +1361,9 @@ export class GameScene extends Phaser.Scene {
           ease: 'Sine.easeInOut',
         });
       }
+    };
+    for (const r of rooms) if (r !== this.secret) lampsFor(r);
+    this.addLamps = lampsFor;
 
     // the boss door is marked, so you can tell it apart before you walk through it
     this.bossSigns = [];
@@ -1361,7 +1404,8 @@ export class GameScene extends Phaser.Scene {
     // like the classics: one treasure room holds a gun, the other an item
     const kinds = this.rng() < 0.5 ? ['gun', 'item'] : ['item', 'gun'];
     for (const r of this.level.rooms) {
-      for (const p of r.props) if (r.type === 'start' || this.rng() < this.clutter) this.addProp(p.kind, p.x, p.y);
+      if (r !== this.secret)
+        for (const p of r.props) if (r.type === 'start' || this.rng() < this.clutter) this.addProp(p.kind, p.x, p.y);
       const cx = (r.mx + 0.5) * TILE,
         cy = (r.my + 0.5) * TILE;
       for (const b of r.belts || []) this.addBelt(b);
@@ -1377,8 +1421,8 @@ export class GameScene extends Phaser.Scene {
         chestRooms++;
       }
       if (r.type === 'secret') {
-        // a free chest, behind a doorway that someone bricked up
-        this.spawnChest(cx, cy + 6, this.chestRoll('treasure'), true, true);
+        // a free chest, behind a doorway that someone walled up. (The chest goes in when the wall comes down.)
+        if (!this.secret) this.spawnChest(cx, cy + 6, this.chestRoll('treasure'), true, true);
         const from = this.level.rooms[r.links[0]],
           door = from.doors.find((d) => d.to === r.id);
         this.cracks = 0;
@@ -1416,15 +1460,17 @@ export class GameScene extends Phaser.Scene {
     const P = this.pit,
       W = this.W;
     if (P[i] || P[i - 1] || P[i + 1] || P[i - W] || P[i + W]) return; // never in a hole, and never on the lip of one
+    // (the wall over a hidden doorway shows as a hairline crack, nothing more)
     const spr = this.add
-      .image(tx * TILE + 8, ty * TILE + 16, 'atlas', kind)
-      .setOrigin(0.5, 0.95)
+      .image(tx * TILE + 8, ty * TILE + 16, 'atlas', kind === 'crack' ? 'hair' + ((tx + ty) % 2) : kind)
+      .setOrigin(0.5, kind === 'crack' ? 1 : 0.95)
       .setDepth(ty * TILE + 15);
     const sh = this.add
       .image(tx * TILE + 8, ty * TILE + 15, 'atlas', 'shadow')
       .setDepth(D.SHADOW)
       .setScale(1.5, 1.1)
-      .setAlpha(0.9); // a shadow pins it to the floor
+      .setAlpha(0.9) // a shadow pins it to the floor
+      .setVisible(kind !== 'crack');
     this.block[i] = 2;
     this.props.set(i, { kind, hp: kind === 'crate' ? 9 : kind === 'crack' ? 16 : 6, spr, sh, tx, ty, i });
   }
@@ -2486,6 +2532,12 @@ export class GameScene extends Phaser.Scene {
   damageProp(p: PropBox, dmg: number) {
     if (p.dead) return;
     p.hp -= dmg;
+    if (p.kind === 'crack' && p.hp > 0) {
+      // it gives: the crack opens wider and bits fall off
+      p.spr.setFrame('hair2');
+      this.fx.chips(p.tx * TILE + 8, p.ty * TILE + 8, 0x9aa4b8, 3);
+      sfx('crate');
+    }
     p.spr.setTintFill(0xffffff);
     this.time.delayedCall(50, () => {
       if (!p.dead) p.spr.clearTint();
@@ -2531,12 +2583,46 @@ export class GameScene extends Phaser.Scene {
         this.fx.shake(160, 0.006);
         sfx('open');
         this.toast('A hidden room!', '#8cf08a');
+        this.revealSecret();
       }
     } else {
       this.fx.chips(x, y, 0xd4503f, 6);
       this.time.delayedCall(70, () => {
         if (!this.over) this.barrelBoom(x, y);
       });
+    }
+  }
+  /** The wall is down: the hidden room, its corridor and what is in it are drawn for the first time. */
+  revealSecret() {
+    const hid = this.hid,
+      r = this.secret;
+    if (!hid || !r) return;
+    const W = this.W;
+    let x0 = W,
+      x1 = 0,
+      y0 = this.H,
+      y1 = 0;
+    for (let i = 0; i < hid.length; i++)
+      if (hid[i]) {
+        x0 = Math.min(x0, i % W);
+        x1 = Math.max(x1, i % W);
+        y0 = Math.min(y0, Math.floor(i / W));
+        y1 = Math.max(y1, Math.floor(i / W));
+      }
+    this.hid = null;
+    this.secret = null;
+    for (let y = y0 - 3; y <= y1 + 3; y++) for (let x = x0 - 3; x <= x1 + 3; x++) this.repaint!(x, y);
+    this.addLamps!(r);
+    for (const p of r.props) if (this.rng() < this.clutter) this.addProp(p.kind, p.x, p.y);
+    this.spawnChest((r.mx + 0.5) * TILE, (r.my + 0.5) * TILE + 6, this.chestRoll('treasure'), true, true);
+    for (const c of this.crackAt) this.fx.puff(c.x, c.y, 0x8a8f9c, 5);
+  }
+  /** An EMP shakes a cracked wall down, if it goes off near one. */
+  shakeCracks(x: number, y: number, radius: number) {
+    if (this.cracks <= 0) return;
+    for (const c of this.crackAt) {
+      const p = this.props.get(Math.floor(c.y / TILE) * this.W + Math.floor(c.x / TILE));
+      if (p && p.kind === 'crack' && Math.hypot(c.x - x, c.y - y) < radius) this.damageProp(p, 99);
     }
   }
   /** The laser vault: beams sweep the whole room until its chest is opened. A roll goes through them. */
@@ -2940,6 +3026,7 @@ export class GameScene extends Phaser.Scene {
     this.fx.shake(200, 0.008);
     this.bullets.clearEnemy(x, y, 400);
     this.jamT = 2.5; // no enemy can fire for a moment, so the screen stays clear
+    this.shakeCracks(x, y, 170);
     for (const e of this.enemies.slice()) {
       if (e.dead || !e.live) continue;
       const dx = e.x - x,
@@ -4731,6 +4818,7 @@ export class GameScene extends Phaser.Scene {
     if (this.cracks > 0 && this.curRoom && this.curRoom.id === this.crackRoom && Math.random() < dt * 1.2) {
       const c = this.crackAt[Math.floor(Math.random() * this.crackAt.length)];
       if (c) this.fx.dustAt(c.x + (Math.random() - 0.5) * 10, c.y + 4, 1);
+      if (c && Math.hypot(c.x - pl.x, c.y - pl.y) < 56) this.spark('hollow');
     }
     if (!this.over && !this.leaving) pl.update(dt, this.inp);
     if (this.activeRoom) {

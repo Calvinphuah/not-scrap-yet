@@ -2054,6 +2054,7 @@ export const STORY = {
     pit: '"Mind the holes.  A roll gets you across."',
     legend: '"I built that one myself.  Look after it."',
     curse: '"That one bites back.  Your choice."',
+    hollow: '"That wall sounds hollow."',
     hidden: '"I had forgotten that room."',
     vault: '"The Warden locks up what it fears."',
     jackpot: '"The Lathe never pays out.  It must like you."',

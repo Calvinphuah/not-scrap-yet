@@ -18,6 +18,7 @@ import {
   CRATE,
   BARREL,
   CRACK,
+  HAIR,
   GUN_ART,
   ITEM_MAPS,
   KEEPER,
@@ -1975,6 +1976,7 @@ export function buildArt(scene: Phaser.Scene) {
   s.map('crate', CRATE);
   s.map('barrel', BARREL);
   s.map('crack', CRACK);
+  HAIR.forEach((rows, i) => s.map('hair' + i, rows));
   // Junk Mech: a walking pile of scrap with rocket pods on its shoulders. You can see yourself in the cockpit.
   for (const f of [0, 1])
     s.add(
