@@ -93,6 +93,7 @@ export class Bullets {
     b.chill = o.chill || 0;
     b.freeze = !!o.freeze;
     b.homing = o.homing || 0;
+    b.turned = 0;
     b.shrapnel = !!o.shrapnel;
     b.crit = !!o.crit;
     b.knock = o.knock || 0;
@@ -308,27 +309,40 @@ export class Bullets {
       }
 
       // ---- steering
-      if (b.homing) {
+      if (b.homing && b.turned < (b.homing >= 4 ? 5 : 1.5)) {
+        // Shots bend toward an enemy that is ahead of them and in plain sight. They never turn round for one
+        // behind them, and a shot that has missed flies on instead of circling. (Real seekers may turn much further.)
+        const cone = b.homing >= 4 ? 1.9 : 0.62,
+          head = Math.atan2(b.vy, b.vx);
         b.retarget -= dt;
         if (b.retarget <= 0 || (b.target && b.target.dead)) {
-          b.retarget = 0.15;
+          b.retarget = 0.12;
           b.target = null;
-          let best = 150 * 150;
+          let best = 1e9;
           for (const e of enemies) {
             if (e.dead || !e.live) continue;
             const dx = e.x - b.x,
               dy = e.y - e.oy - b.y,
-              d = dx * dx + dy * dy;
-            if (d < best) {
-              best = d;
+              d = Math.hypot(dx, dy);
+            if (d > 170) continue;
+            const off = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - head));
+            if (off > cone) continue;
+            const score = off + d / 260;
+            if (score < best && sc.los(b.x, b.y, e.x, e.y - e.oy)) {
+              best = score;
               b.target = e;
             }
           }
         }
         if (b.target) {
-          const want = Math.atan2(b.target.y - b.target.oy - b.y, b.target.x - b.x);
-          let cur = Math.atan2(b.vy, b.vx);
-          cur = Phaser.Math.Angle.RotateTo(cur, want, b.homing * dt);
+          const tx = b.target.x - b.x,
+            ty = b.target.y - b.target.oy - b.y,
+            want = Math.atan2(ty, tx);
+          // turn as fast as the arc to the target needs, so a fast shot at a near target still lands
+          const need = (2.3 * b.speed * Math.abs(Math.sin(want - head))) / Math.max(8, Math.hypot(tx, ty)),
+            rate = b.homing >= 4 ? b.homing : Math.min(10, Math.max(b.homing, need)),
+            cur = Phaser.Math.Angle.RotateTo(head, want, rate * dt);
+          b.turned += Math.abs(Phaser.Math.Angle.Wrap(cur - head));
           b.vx = Math.cos(cur) * b.speed;
           b.vy = Math.sin(cur) * b.speed;
         }

@@ -302,6 +302,8 @@ export interface Bullet {
   chill: number;
   freeze: boolean;
   homing: number;
+  /** how far a seeking shot has turned so far, in radians */
+  turned: number;
   shrapnel: boolean;
   crit: boolean;
   knock: number;
