@@ -136,6 +136,8 @@ const ROOM_COL: Record<RoomType, number> = {
   shop: 0xffd866,
   boss: 0xff4d8d,
   game: 0xcb8dff,
+  secret: 0x8cf08a,
+  trap: 0xff9a3c,
 };
 const even = (v: number) => Math.round(v / 2) * 2;
 const MOOD_TINT = [0xff9a3c, 0x9fdcff, 0xc8b0ff];
@@ -1224,6 +1226,8 @@ export class UIScene extends Phaser.Scene {
       bonus: 'AMBUSH',
       combat: '',
       game: 'GAME ROOM',
+      secret: 'HIDDEN ROOM',
+      trap: 'LASER VAULT',
     };
     let n = 0;
     for (const r of L.rooms) {
@@ -1250,7 +1254,7 @@ export class UIScene extends Phaser.Scene {
       if (r === g.curRoom) frame = 'bot_i0';
       else if (!kn) frame = null;
       else if (r.type === 'shop') frame = 'scrap_ic';
-      else if (r.type === 'treasure') frame = 'chest_common_c';
+      else if (r.type === 'treasure' || r.type === 'secret' || r.type === 'trap') frame = 'chest_common_c';
       else if (r.type === 'game') {
         frame = r.game === 'claw' ? 'claw1' : r.game === 'range' ? 'target0' : 'tester0';
         if (r.game === 'press') sc = 1;

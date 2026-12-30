@@ -126,7 +126,7 @@ export interface ThemeDef {
 
 // ---- the level ---------------------------------------------------------------------------------
 
-export type RoomType = 'start' | 'combat' | 'boss' | 'treasure' | 'shop' | 'bonus' | 'game';
+export type RoomType = 'start' | 'combat' | 'boss' | 'treasure' | 'shop' | 'bonus' | 'game' | 'secret' | 'trap';
 export type RoomState = 'fresh' | 'active' | 'cleared';
 
 export type DoorDir = 'n' | 's' | 'e' | 'w';

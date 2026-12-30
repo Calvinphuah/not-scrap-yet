@@ -645,6 +645,29 @@ export const CRATE = [
   'XZZZZZZZZZZZZZZZ',
   'ZZZZZZZZZZZZZZZZ',
 ];
+// a doorway bricked shut, and badly: the cracks give it away
+export const CRACK = [
+  'DDDDDDDDDDDDDDDD',
+  'DSSSSSSSDSSSSSSD',
+  'DSsssssKDSsssssD',
+  'DSsssKsKDSsssssD',
+  'DDDDKDDDDDDDKDDD',
+  'DSSSKDSSSSSSKSSD',
+  'DSssKKsssssKKssD',
+  'DSsssKsssssKsssD',
+  'DDDDDKDDDDKDDDDD',
+  'DSSSSKKSDSKSSSSD',
+  'DSssssKKKKKssssD',
+  'DSsssssKDKsssssD',
+  'DDDDDDKDDDKDDDDD',
+  'DSSDSSKSSSSKSDSD',
+  'DSsDssKssssKsDsD',
+  'DSsDsKsssssKsDsD',
+  'DDDDDKDDDDDDKDDD',
+  'DUUUUKUUDUUUUKUD',
+  'DUUUUUUUDUUUUUUD',
+  'DDDDDDDDDDDDDDDD',
+];
 export const BARREL = [
   '...qqqqqq...',
   '.qqrrrrrrRR.',

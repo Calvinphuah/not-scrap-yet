@@ -119,6 +119,7 @@ interface Chest {
   it: Interact;
   sparkle?: Phaser.Time.TimerEvent;
   starter?: boolean;
+  opened?: boolean;
   /** the padlock on a chest that needs a key */
   lock?: Image;
   lockEv?: Phaser.Time.TimerEvent;
@@ -198,6 +199,12 @@ export class GameScene extends Phaser.Scene {
   liftReady!: boolean;
   /** you had already escaped before this run: the lift at the front gate can also go back down */
   wonBefore = false;
+  /** bricks left in the hidden room's doorway, the room that doorway is in, and where the bricks stand */
+  cracks = 0;
+  crackRoom = -1;
+  crackAt: { x: number; y: number }[] = [];
+  /** the laser vault of this level, if it has one */
+  trap: { r: Room; c: Chest; t: number; off?: boolean } | null = null;
   /** the scrapped units lying about in the Scrapyard */
   husks: { spr: Phaser.GameObjects.Image; boss: boolean; kind: string }[] = [];
   ice!: Uint8Array;
@@ -308,6 +315,10 @@ export class GameScene extends Phaser.Scene {
     this.near = null;
     this.pending = 0;
     this.waves = [];
+    this.cracks = 0;
+    this.crackRoom = -1;
+    this.crackAt = [];
+    this.trap = null;
     this.activeRoom = null;
     this.curRoom = null;
     this.hitstop = 0;
@@ -1279,7 +1290,8 @@ export class GameScene extends Phaser.Scene {
     // gates (hidden until a room locks)
     for (const r of rooms) {
       r.gates = [];
-      for (const d of r.doors)
+      for (const d of r.doors) {
+        if (rooms[d.to].type === 'secret') continue; // that doorway is bricked up: no shutter
         for (const t of d.tiles) {
           const horiz = d.dir === 'n' || d.dir === 's';
           const s = this.add
@@ -1288,6 +1300,7 @@ export class GameScene extends Phaser.Scene {
             .setDepth(t.y * TILE + 12);
           r.gates.push({ spr: s, i: t.y * W + t.x });
         }
+      }
     }
   }
 
@@ -1311,6 +1324,21 @@ export class GameScene extends Phaser.Scene {
         );
         chestRooms++;
       }
+      if (r.type === 'secret') {
+        // a free chest, behind a doorway that someone bricked up
+        this.spawnChest(cx, cy + 6, this.chestRoll('treasure'), true, true);
+        const from = this.level.rooms[r.links[0]],
+          door = from.doors.find((d) => d.to === r.id);
+        this.cracks = 0;
+        this.crackRoom = from.id;
+        this.crackAt = door ? door.tiles.map((t) => ({ x: t.x * TILE + 8, y: t.y * TILE + 8 })) : [];
+        for (const t of door ? door.tiles : []) {
+          this.addProp('crack', t.x, t.y);
+          if (this.props.has(t.y * this.W + t.x)) this.cracks++;
+        }
+      }
+      if (r.type === 'trap')
+        this.trap = { r, c: this.spawnChest(cx, cy + 6, this.chestRoll('premium'), true, true), t: 0 };
       if (r.type === 'start' && this.is('overtime'))
         this.spawnChest(cx + 30, cy + 10, this.chestRoll('bonus'), true, true);
       // some work orders fill the rooms with extra crates or barrels
@@ -1346,7 +1374,7 @@ export class GameScene extends Phaser.Scene {
       .setScale(1.5, 1.1)
       .setAlpha(0.9); // a shadow pins it to the floor
     this.block[i] = 2;
-    this.props.set(i, { kind, hp: kind === 'crate' ? 9 : 6, spr, sh, tx, ty, i });
+    this.props.set(i, { kind, hp: kind === 'crate' ? 9 : kind === 'crack' ? 16 : 6, spr, sh, tx, ty, i });
   }
 
   // ------------------------------------------------------------------ collision
@@ -2441,11 +2469,55 @@ export class GameScene extends Phaser.Scene {
       else if (q < 0.375) this.spawnPickup('half', x, y + 6);
       else if (q < 0.395 && this.player.guns.length > 1) this.spawnPickup('ammo', x, y + 6);
       else if (q < 0.405) this.spawnPickup('emp', x, y + 6);
+    } else if (p.kind === 'crack') {
+      this.fx.chips(x, y, 0x9aa4b8, 10);
+      this.fx.puff(x, y, 0x8a8f9c, 4);
+      sfx('crate');
+      if (--this.cracks <= 0) {
+        this.fx.shake(160, 0.006);
+        sfx('open');
+        this.toast('A hidden room!', '#8cf08a');
+      }
     } else {
       this.fx.chips(x, y, 0xd4503f, 6);
       this.time.delayedCall(70, () => {
         if (!this.over) this.barrelBoom(x, y);
       });
+    }
+  }
+  /** The laser vault: beams sweep the whole room until its chest is opened. A roll goes through them. */
+  runTrap(dt: number) {
+    const t = this.trap!,
+      r = t.r,
+      pl = this.player;
+    if (t.c.opened) {
+      if (!t.off) {
+        t.off = true;
+        sfx('open');
+        this.toast('Beams off', '#ff9a3c');
+      }
+      return;
+    }
+    const x0 = (r.x + 0.5) * TILE,
+      x1 = (r.x + r.w - 0.5) * TILE,
+      y0 = (r.y + 0.5) * TILE,
+      y1 = (r.y + r.h - 0.5) * TILE;
+    if (pl.x < x0 - 300 || pl.x > x1 + 300 || pl.y < y0 - 220 || pl.y > y1 + 220) return; // nobody is near
+    t.t += dt;
+    const tri = (period: number) => Math.abs(((t.t / period) % 2) - 1); // 0 .. 1 .. 0
+    const bars: [boolean, number][] = [
+      [true, y0 + (y1 - y0) * tri(2.6)],
+      [false, x0 + (x1 - x0) * tri(3.4)],
+    ];
+    if (this.floor >= 4) bars.push([true, y1 - (y1 - y0) * tri(2.6)]);
+    const inRoom = pl.x > x0 && pl.x < x1 && pl.y - 7 > y0 && pl.y - 7 < y1,
+      g = this.laserG;
+    for (const [flat, v] of bars) {
+      const a = flat ? [x0, v, x1, v] : [v, y0, v, y1];
+      g.lineStyle(8, 0xff2d55, 0.28).lineBetween(a[0], a[1], a[2], a[3]);
+      g.lineStyle(3, 0xff4d6d, 0.95).lineBetween(a[0], a[1], a[2], a[3]);
+      g.lineStyle(1, 0xffe0e6, 0.95).lineBetween(a[0], a[1], a[2], a[3]);
+      if (inRoom && pl.vulnerable() && Math.abs((flat ? pl.y - 7 : pl.x) - v) < 5) this.hurtPlayer(1, pl.x, pl.y - 7);
     }
   }
   barrelBoom(x: number, y: number) {
@@ -3156,7 +3228,19 @@ export class GameScene extends Phaser.Scene {
         const g = GAMES[r.game!];
         this.toast(g.name.toUpperCase() + '  ·  ' + g.hint, g.color);
       }
-      for (const id of r.links) this.level.rooms[id].seen = true;
+      if (r.type === 'secret' && !r.greeted) {
+        r.greeted = true;
+        this.toast('HIDDEN ROOM  ·  Somebody did not want this found', '#8cf08a');
+      }
+      if (r.type === 'trap' && !r.greeted) {
+        r.greeted = true;
+        this.toast('LASER VAULT  ·  Roll through the beams.  Opening the chest switches them off', '#ff9a3c');
+      }
+      // a bricked-up room stays off the map until the wall is down
+      for (const id of r.links) {
+        const o = this.level.rooms[id];
+        if (o.type !== 'secret' || this.cracks <= 0) o.seen = true;
+      }
     }
     if (r && r.state === 'fresh') {
       const m = 22;
@@ -3529,6 +3613,7 @@ export class GameScene extends Phaser.Scene {
       }
       pl.keys--;
     }
+    c.opened = true;
     this.removeInteract(c.it);
     if (c.tag) c.tag.destroy();
     if (c.sparkle) c.sparkle.remove();
@@ -4500,6 +4585,12 @@ export class GameScene extends Phaser.Scene {
     const pl = this.player;
     this.laserG.clear();
     this.orbPhase += 3.1 * dt;
+    if (this.trap) this.runTrap(dt);
+    // a little dust falls from the bricked-up doorway now and then: the only hint that it is one
+    if (this.cracks > 0 && this.curRoom && this.curRoom.id === this.crackRoom && Math.random() < dt * 1.2) {
+      const c = this.crackAt[Math.floor(Math.random() * this.crackAt.length)];
+      if (c) this.fx.dustAt(c.x + (Math.random() - 0.5) * 10, c.y + 4, 1);
+    }
     if (!this.over && !this.leaving) pl.update(dt, this.inp);
     if (this.activeRoom) {
       this.flowT -= dt;

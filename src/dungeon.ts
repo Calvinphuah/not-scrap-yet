@@ -66,6 +66,8 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
     else if (type === 'treasure') [w, h] = [11, 9];
     else if (type === 'shop') [w, h] = [19, 11];
     else if (type === 'game') [w, h] = [19, 13];
+    else if (type === 'secret') [w, h] = [9, 7];
+    else if (type === 'trap') [w, h] = [17, 11];
     else if (type === 'boss') [w, h] = [27, 17];
     else [w, h] = pick(COMBAT_SIZES);
     const room = {
@@ -128,6 +130,13 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
       'game',
       rooms.filter((r) => r.type !== 'boss'), // no space along the main path: behind another side room, then
     );
+  // On most levels a small room hides behind a cracked wall. From level 2, some levels have a vault full of beams.
+  // Both come last (so they never take a shop's or a chest room's place) and have one door. They hang off a fight
+  // room when there is space, else off a quiet side room. Never off the boss room, a game room or each other.
+  const fights = trunk.filter((r) => r.type === 'combat');
+  const quiet = () => rooms.filter((r) => !['boss', 'game', 'secret', 'trap'].includes(r.type));
+  if (rng() < 0.8 && !branch('secret', fights)) branch('secret', quiet());
+  if (floorNum >= 2 && rng() < 0.55 && !branch('trap', fights)) branch('trap', quiet());
 
   // Grid
   const W = GW * CW,

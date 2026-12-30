@@ -67,6 +67,27 @@ describe('level generator', () => {
     }
   });
 
+  it('has at most one hidden room and one laser vault, each with one door', () => {
+    let hidden = 0,
+      vaults = 0;
+    for (const { seed, floor, level } of levels) {
+      for (const type of ['secret', 'trap'] as const) {
+        const list = level.rooms.filter((r) => r.type === type);
+        expect(list.length, `seed ${seed}`).toBeLessThanOrEqual(1);
+        for (const r of list) {
+          expect(r.doors, `seed ${seed}`).toHaveLength(1);
+          expect(r.state, `seed ${seed}`).toBe('cleared');
+          expect(['boss', 'game', 'secret', 'trap'], `seed ${seed}`).not.toContain(level.rooms[r.links[0]].type);
+          if (type === 'trap') expect(floor, `seed ${seed}`).toBeGreaterThanOrEqual(2);
+        }
+        if (type === 'secret') hidden += list.length;
+        else vaults += list.length;
+      }
+    }
+    expect(hidden).toBeGreaterThan(0);
+    expect(vaults).toBeGreaterThan(0);
+  });
+
   it('has at most one game room, empty of crates and holes, and nearly always one on level 1', () => {
     let first = 0,
       firstLevels = 0;
