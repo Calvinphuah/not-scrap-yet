@@ -887,7 +887,7 @@ export const ITEMS: Record<string, ItemDef> = {
   storm: {
     name: 'Scrap Storm',
     rarity: 'legendary',
-    desc: 'Gadget. Scrap crashes down on every enemy in the room.',
+    desc: 'Gadget. A storm of junk hits every enemy for 3 seconds. Then the big one falls.',
     use: true,
     cd: 32,
   },
@@ -899,11 +899,15 @@ export const ITEMS: Record<string, ItemDef> = {
   overclock: { name: 'Overclock Chip', rarity: 'rare', desc: 'Fire 20% faster.' },
   hotloads: { name: 'Hot Loads', rarity: 'rare', desc: '+20% damage.' },
   capacitor: { name: 'Capacitor', rarity: 'rare', desc: '+1 EMP now and on every level.' },
-  luckycog: { name: 'Lucky Cog', rarity: 'epic', desc: 'Better chests. Luckier spins.' },
+  luckycog: {
+    name: 'Lucky Cog',
+    rarity: 'epic',
+    desc: 'Better chests and luckier spins. Adds up with Bent Horseshoe.',
+  },
   piggy: { name: 'Piggy Bank', rarity: 'common', desc: 'Enemies drop 1 more scrap.' },
   socks: { name: 'Static Socks', rarity: 'rare', desc: 'Rolling through a bullet zaps an enemy.' },
   grease: { name: 'Bouncy Grease', rarity: 'rare', desc: 'Your shots bounce off walls once.' },
-  dice: { name: 'Loaded Dice', rarity: 'rare', desc: '1 shot in 6 hits twice as hard.' },
+  dice: { name: 'Loaded Dice', rarity: 'rare', desc: '1 shot in 4 hits twice as hard.' },
   battery: { name: 'Spare Battery', rarity: 'epic', desc: 'Once per level, survive a killing blow.' },
   lid: { name: 'Pot Lid', rarity: 'rare', desc: 'Blocks the first hit in every room.' },
   spring: { name: 'Spring Heels', rarity: 'common', desc: 'Your roll goes 25% farther.' },
@@ -936,7 +940,11 @@ export const ITEMS: Record<string, ItemDef> = {
   bumper: { name: 'Spiked Bumper', rarity: 'rare', desc: 'Rolling into an enemy hurts it.' },
   panic: { name: 'Panic Button', rarity: 'rare', desc: 'Getting hit sets off a free EMP.' },
   toolbelt: { name: 'Tool Belt', rarity: 'rare', desc: 'Gadgets recharge 40% faster.' },
-  siphon: { name: 'Oil Siphon', rarity: 'epic', desc: 'Every 20 kills heals half a heart.' },
+  siphon: {
+    name: 'Oil Siphon',
+    rarity: 'epic',
+    desc: 'Every 20 kills heals half a heart. It waits until you need it.',
+  },
   keyring: { name: 'Master Key', rarity: 'epic', desc: 'The first locked chest on each level opens for free.' },
   buddy: {
     name: 'Buddy Bot',
@@ -1004,7 +1012,7 @@ export const COMBOS: Record<string, ComboDef> = {
   packed: { name: 'Packed Lunch', req: ['lunch', 'battery'], desc: 'Lunch Box heals a full heart.' },
   hair: { name: 'Hair Trigger', req: ['loader', 'overclock'], desc: 'Reload another 25% faster.' },
   storm: { name: 'Storm Cell', req: ['capacitor', 'socks'], desc: 'Your EMP zaps every enemy nearby.' },
-  odds: { name: 'Loaded Odds', req: ['dice', 'luckycog'], desc: 'Loaded Dice hit 1 shot in 3.' },
+  odds: { name: 'Loaded Odds', req: ['dice', 'luckycog'], desc: 'Loaded Dice hit 1 shot in 2.' },
 };
 
 // ---- more items
@@ -1023,7 +1031,7 @@ Object.assign(ITEMS, {
     rarity: 'common',
     desc: 'You never slip on ice. Chilled and frozen enemies take 30% more damage.',
   },
-  party: { name: 'Party Popper', rarity: 'common', desc: 'Every crate you break drops scrap.' },
+  party: { name: 'Party Popper', rarity: 'common', desc: 'Every crate you break drops extra scrap.' },
   afterburn: { name: 'Afterburner', rarity: 'rare', desc: 'Your roll sets fire to enemies you pass.' },
   powderkeg: { name: 'Powder Keg', rarity: 'rare', desc: 'Enemies you kill blow up and hurt the ones next to them.' },
   rod: { name: 'Lightning Rod', rarity: 'rare', desc: 'A perfect reload zaps the three nearest enemies.' },
@@ -1622,7 +1630,8 @@ export const ENEMIES: Record<string, EnemyDef> = {
 };
 
 // Chest rarity odds. `kind` is where the chest came from.
-export function rollChestRarity(rng: Rng, kind: string, lucky: boolean, bias: number[] | null, floor: number) {
+/** `lucky` counts how many lucky things you hold: two of them add up. */
+export function rollChestRarity(rng: Rng, kind: string, lucky: number, bias: number[] | null, floor: number) {
   let w;
   // Legendary is meant to be an event: rare everywhere, a little less rare from bosses and deep levels.
   if (kind === 'boss') w = [0, 42, 52, 6];
@@ -1633,7 +1642,7 @@ export function rollChestRarity(rng: Rng, kind: string, lucky: boolean, bias: nu
   // deeper levels hold better chests
   const f = Math.min(5, Math.max(0, (floor || 1) - 1));
   w = [w[0] * Math.pow(0.72, f), w[1] * Math.pow(0.9, f), w[2] * Math.pow(1.15, f), w[3] * Math.pow(1.25, f)];
-  if (lucky) w = [w[0] * 0.5, w[1] * 1.2, w[2] * 1.6, w[3] * 1.6];
+  for (let i = 0; i < Math.min(2, lucky); i++) w = [w[0] * 0.5, w[1] * 1.2, w[2] * 1.6, w[3] * 1.6];
   if (bias) w = w.map((v, i) => v * bias[i]); // every level shuffles the odds a little
   const t = w[0] + w[1] + w[2] + w[3];
   let r = rng() * t;

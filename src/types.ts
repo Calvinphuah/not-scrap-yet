@@ -251,6 +251,8 @@ export interface ShotOptions {
   pop?: number;
   well?: number;
   coin?: boolean;
+  /** the shot is not drawn until it has flown this far: it starts at the hand, but should appear at the gun's tip */
+  hide?: number;
   dice?: boolean;
   boomerang?: boolean;
   gun?: GunSlot | null;
@@ -333,6 +335,7 @@ export interface Bullet {
   sx: number;
   sy: number;
   retarget: number;
+  hide: number;
   target: Enemy | null;
   baseScale: number;
 }

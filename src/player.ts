@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { castBeam, drawBeam, flashBeam } from './beams.js';
+import { castBeam, drawBeam, flashBeam, fromTip } from './beams.js';
 import { markFound } from './book.js';
 // The player: movement, dodge roll, guns, items and combos.
 import { rollToPointer } from './keys.js';
@@ -27,18 +27,13 @@ interface BulletMods {
   grow: boolean;
 }
 
-/** the colour the screen flashes when a gadget goes off: [colour, strength, milliseconds] */
+/** the big, slow gadgets flash the screen when they go off: [colour, strength, milliseconds]. The everyday ones do not. */
 const GADGET_FLASH: Record<string, [number, number, number]> = {
   bigred: [0xff2030, 0.5, 750],
-  cryo: [0xc9f0ff, 0.45, 650],
-  stopwatch: [0x8fa8ff, 0.35, 500],
-  odcell: [0xffa040, 0.3, 450],
-  shieldgen: [0x7ef4ff, 0.25, 400],
-  mirror: [0x7ef4ff, 0.4, 450],
+  cryo: [0xc9f0ff, 0.25, 450],
+  mirror: [0x7ef4ff, 0.25, 350],
   storm: [0xffd76a, 0.4, 600],
-  medkit: [0x5cc4aa, 0.3, 500],
-  airstrike: [0xff9a3c, 0.2, 350],
-  discoball: [0xff5d8f, 0.35, 500],
+  discoball: [0xff5d8f, 0.25, 400],
 };
 const PARTY = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 const SHELL_KINDS: Record<string, number> = { bolt: 1, rivet: 1, pellet: 1, seven: 1 };
@@ -93,7 +88,8 @@ export class Player {
   hot!: boolean;
   scope!: boolean;
   rollBoost!: number;
-  lucky!: boolean;
+  /** how many lucky things you hold: they add up for chests */
+  lucky!: number;
   magnet!: number;
   reloadMul!: number;
   rollCd!: number;
@@ -117,6 +113,9 @@ export class Player {
   rollLoad = false;
   steady = false;
   shaky = false;
+  luckySpin = false;
+  /** Steady Hands: how long you have stood still */
+  stillT = 0;
   whoopee = false;
   /** Mood Ring: 0 fire, 1 ice, 2 lightning. -1 while you do not have the ring. */
   mood = -1;
@@ -135,7 +134,7 @@ export class Player {
   burstCharge = 0;
   /** how long a held laser stays drawn after its last tick */
   beamT = 0;
-  beamLook = { range: 0, bounces: 0, color: 0xffffff, width: 1 };
+  beamLook = { range: 0, bounces: 0, color: 0xffffff, width: 1, angles: [0] };
   /** the flame under the Rocket Boosters, made the first time you hover */
   jet?: Phaser.GameObjects.Image;
   jetT = 0;
@@ -424,11 +423,12 @@ export class Player {
     const C = this.combos;
     this.reloadMul = (it('loader') ? 0.7 : 1) * (C.has('hair') ? 0.75 : 1);
     this.magnet = it('magnet') ? 130 : 44;
-    this.lucky = it('luckycog') || it('horseshoe');
+    this.lucky = (it('luckycog') ? 1 : 0) + (it('horseshoe') ? 1 : 0);
+    this.luckySpin = it('luckycog');
     this.rollBoost = it('spring') ? 1.25 : 1;
     this.scope = it('scope');
     this.hot = it('hotloads');
-    this.diceOdds = C.has('odds') ? 1 / 3 : 1 / 6;
+    this.diceOdds = C.has('odds') ? 1 / 2 : 1 / 4;
     this.grease = it('grease');
     this.dice = it('dice');
     this.piggy = it('piggy');
@@ -607,8 +607,8 @@ export class Player {
     sfx('perfect');
     sc.fx.ring(this.x, this.y - 7, 3, 0xffd76a, 320);
     sc.fx.text(this.x, this.y - 26, def.name.toUpperCase(), '#ffd76a', 10);
-    // every gadget shows what it is, and the big ones light up the whole screen
-    sc.fx.icon(this.x, this.y - 56, 'it_' + id, 3);
+    // every gadget shows what it is
+    sc.fx.icon(this.x, this.y - (GADGET_FLASH[id] ? 56 : 46), 'it_' + id, GADGET_FLASH[id] ? 3 : 2);
     const fl = GADGET_FLASH[id];
     if (fl) sc.flash(fl[0], fl[1], fl[2]);
     if (id === 'medkit')
@@ -717,6 +717,22 @@ export class Player {
       this.gun.clip > 0 &&
       (!!GUNS[this.gun.id].spin || this.flywheel);
     this.spin = Math.min(1, Math.max(0, this.spin + (winding ? dt / 1.8 : -dt * 1.6)));
+    // you can see it wind up: the barrel throws more and more sparks
+    if (winding && this.spin > 0.35 && Math.random() < dt * 26 * this.spin)
+      sc.fx.sparks(
+        this.x + Math.cos(this.aim) * 13,
+        this.y - 6 + Math.sin(this.aim) * 11,
+        0xffc46a,
+        1,
+        this.aim + Math.PI,
+        60,
+      );
+    // Steady Hands: a ring closes on you when your feet are planted
+    if (this.steady) {
+      const was = this.stillT;
+      this.stillT = !this.rolling && Math.hypot(this.vx, this.vy) < 14 ? this.stillT + dt : 0;
+      if (was < 0.2 && this.stillT >= 0.2) sc.fx.ring(this.x, this.y - 6, 0.7, 0xffd76a, 260, 2);
+    }
     if (this.rushT > 0) {
       this.rushT -= dt;
       if (this.rushT <= 0) this.recalc();
@@ -863,10 +879,13 @@ export class Player {
   // The Boomerang Wrench came back.
   catchWrench(b: Bullet) {
     const sc = this.scene;
-    if (b.gun) {
-      b.gun.out = false;
-      b.gun.clip = 1;
+    if (!b.gun) {
+      // an extra wrench from Twin Barrel or Rear Guard: nothing to load
+      sc.fx.sparks(this.x, this.y - 7, 0xb9c5d9, 3);
+      return;
     }
+    b.gun.out = false;
+    b.gun.clip = 1;
     this.fireCd = Math.min(this.fireCd, 0.06);
     sfx('catch');
     sc.fx.sparks(this.x, this.y - 7, 0xb9c5d9, 5);
@@ -1088,19 +1107,41 @@ export class Player {
     if (this.beamT > 0) {
       this.beamT -= dt;
       const L = this.beamLook,
-        a = this.aim;
-      const segs = castBeam(sc, this.x + Math.cos(a) * 3, this.y - 6 + Math.sin(a) * 3, a, {
-        range: L.range,
-        bounces: L.bounces,
-        dmg: 0,
-        width: L.width,
-      });
-      drawBeam(sc.laserG, segs, L.color, L.width * (0.85 + 0.3 * Math.random()), Math.min(1, this.beamT / 0.05));
+        x = this.x + Math.cos(this.aim) * 3,
+        y = this.y - 6 + Math.sin(this.aim) * 3,
+        a = this.beamAim(x, y, this.aim, L.range);
+      // Twin Barrel and Rear Guard give a held beam more than one line
+      for (const off of L.angles) {
+        const segs = castBeam(sc, x, y, a + off, { range: L.range, bounces: L.bounces, dmg: 0, width: L.width });
+        const tip = fromTip(segs, off === Math.PI ? 6 : GUNS[this.gun.id].len - 1);
+        drawBeam(sc.laserG, tip, L.color, L.width * (0.85 + 0.3 * Math.random()), Math.min(1, this.beamT / 0.05));
+      }
     }
     if (inp.emp) this.useEmp();
     this.itemTick(dt);
 
     this.draw(dt);
+  }
+
+  /** Seeker Chip on a laser: light cannot curve, so the gun leans toward an enemy that is nearly in line. */
+  beamAim(x: number, y: number, a: number, range: number): number {
+    if (!this.mods.seeker) return a;
+    const sc = this.scene;
+    let best = 0.2,
+      to = a;
+    for (const e of sc.enemies) {
+      if (e.dead || !e.live) continue;
+      const dx = e.x - x,
+        dy = e.y - e.oy - y;
+      if (dx * dx + dy * dy > range * range) continue;
+      const at = Math.atan2(dy, dx),
+        off = Math.abs(Phaser.Math.Angle.Wrap(at - a));
+      if (off < best && sc.los(x, y, e.x, e.y - e.oy)) {
+        best = off;
+        to = at;
+      }
+    }
+    return to;
   }
 
   useEmp() {
@@ -1288,9 +1329,9 @@ export class Player {
     if (mode === 'blast') dmgMul *= 1 + 2.5 * c;
     const M = this.mods,
       plain = !src.orbit && id !== 'wrench' && !src.vac && !src.anvil;
-    if (M.twin && plain) {
+    if (M.twin && !src.vac && !src.anvil) {
       count += 1;
-      spread = Math.max(spread, 7);
+      spread = Math.max(spread, id === 'wrench' ? 24 : 7);
     }
     if (id === 'wrench') dmgMul *= 1 + 0.5 * this.catchStack;
     const scoped = this.scope && !src.orbit && id !== 'wrench';
@@ -1301,51 +1342,99 @@ export class Player {
 
     // counted per pull of the trigger, not per pellet
     const bombShot = M.bomb && plain && (this.bombN = (this.bombN || 0) + 1) % 5 === 0;
-    const luckyShot = M.lucky && plain && Math.random() < 1 / 6;
-    if (src.vac) sc.vacuum(bx, by, a0, src.range * (C.has('suction') ? 2 : 1), src.dmg * dmgMul);
+    const luckyShot = M.lucky && Math.random() < 1 / 6;
+    // guns without bullets: the upgrades that act on what you hit still work on them
+    if (src.vac || src.anvil || src.beam) dmgMul *= (M.heavy ? 1.15 : 1) * (luckyShot ? 3 : 1);
+    if (src.vac) {
+      const reach = src.range * rangeMul * (C.has('suction') ? 2 : 1);
+      if (M.twin) dmgMul *= 1.5; // two hoses pull harder
+      sc.vacuum(bx, by, a0, reach, src.dmg * dmgMul);
+      if (this.rear) sc.vacuum(bx, by, a0 + Math.PI, reach, src.dmg * dmgMul);
+    }
     if (src.anvil) {
       // the anvil lands where you point, as far as the remote reaches
       const far = inp.usingPad ? 110 : Math.hypot(inp.aimX - bx, inp.aimY - by);
       const d = Math.min(src.range * rangeMul, far);
-      sc.dropAnvil(
-        bx + Math.cos(a0) * d,
-        by + Math.sin(a0) * d,
-        src.dmg * dmgMul,
-        C.has('piano') && ++this.anvilN % 3 === 0,
-      );
+      const piano = C.has('piano') && ++this.anvilN % 3 === 0,
+        big = (M.bore ? 1.25 : 1) * ((this.bombN = (this.bombN || 0) + 1) % 5 === 0 && M.bomb ? 1.6 : 1),
+        at = (a: number, r: number) =>
+          sc.dropAnvil(bx + Math.cos(a) * r, by + Math.sin(a) * r, src.dmg * dmgMul, piano, big);
+      at(a0, d);
+      if (M.twin) at(a0 + 0.35, d); // a second one, next to it
+      if (this.rear) at(a0 + Math.PI, Math.min(d, 70));
+      if (luckyShot) sc.fx.text(this.x, this.y - 22, 'LUCKY!', '#ffd866', 10, 12, 500);
     }
     if (src.vac || src.anvil) count = 0; // these two do their work without bullets
     if (src.beam) {
       // lasers: no bullets, a line that hits at once. Bullet upgrades that make sense for light still count.
       const fan = (spread * Math.PI) / 180,
-        color = FLASH_TINT[src.kind] || 0x7ef4ff,
-        width = (src.beam === 'hold' ? 1.5 : 2) * (M.bore ? 1.5 : 1) * (this.hot || this.hotClip ? 1.3 : 1);
-      for (let i = 0; i < count; i++) {
-        const a = a0 + (count > 1 ? (i / (count - 1) - 0.5) * fan : 0);
-        if (free && src.beam === 'hold') continue;
-        const segs = castBeam(sc, bx, by, a, {
-          range: src.range * rangeMul,
+        held = src.beam === 'hold',
+        // a held beam hits many times a second, so each touch carries only part of an upgrade
+        weight = held ? 0.2 : 1,
+        color =
+          luckyShot || opener
+            ? 0xffd76a
+            : M.sauce || this.mood === 0
+              ? 0xff9a3c
+              : M.freezer || this.mood === 1
+                ? 0x9fdcff
+                : FLASH_TINT[src.kind] || 0x7ef4ff,
+        width =
+          (held ? 1.5 : 2) * (M.bore ? 1.5 : 1) * (this.hot || this.hotClip ? 1.3 : 1) * (luckyShot && !held ? 1.6 : 1),
+        range = src.range * rangeMul,
+        aim = this.beamAim(bx, by, a0, range),
+        angles: number[] = [];
+      // Bomb Bullets on a laser: every fifth pulse, or one touch in twenty-five of a held beam, ends in a blast
+      let bomb = false;
+      if (M.bomb) {
+        const was = Math.floor((this.bombN || 0) / 5 + 1e-6);
+        this.bombN = (this.bombN || 0) + weight;
+        bomb = Math.floor(this.bombN / 5 + 1e-6) > was;
+      }
+      for (let i = 0; i < count; i++) angles.push(count > 1 ? (i / (count - 1) - 0.5) * fan : 0);
+      if (this.rear) angles.push(Math.PI);
+      for (const off of angles) {
+        if (free && held) continue;
+        let first: Enemy | null = null;
+        const hitDmg = src.dmg * dmgMul * (crit ? 7 : 1);
+        const segs = castBeam(sc, bx, by, aim + off, {
+          range,
           bounces: (src.bounce || 0) + (this.grease ? 1 : 0) + (id === 'mlaser' && C.has('hall') ? 3 : 0),
-          dmg: src.dmg * dmgMul * (M.heavy ? 1.15 : 1) * (crit ? 7 : 1),
+          dmg: hitDmg,
           width,
-          burn: M.sauce || (id === 'cutter' && C.has('weld')) ? 2 : 0,
-          quiet: src.beam === 'hold',
+          burn: id === 'cutter' && C.has('weld') ? 2 : 0,
+          quiet: held,
+          onHit: (e) => {
+            const d = Math.hypot(e.x - bx, e.y - e.oy - by);
+            if (!first || d < Math.hypot(first.x - bx, first.y - first.oy - by)) first = e;
+            if (luckyShot && !held) sc.fx.text(e.x, e.y - e.oy - 10, 'LUCKY!', '#ffd866', 10, 12, 500);
+            sc.upgradeHit(e, hitDmg / weight, weight, bx, by);
+            return M.grow ? 1 + 0.6 * Math.min(1, d / 170) : 1;
+          },
         });
-        if (src.beam === 'pulse') flashBeam(sc, segs, color, width);
+        if (bomb && segs.length) {
+          const t = first as Enemy | null,
+            end = segs[0];
+          sc.explode(t ? t.x : end.x2, t ? t.y - t.oy : end.y2, 30, (hitDmg / weight) * 1.5, true, null);
+          bomb = false;
+        }
+        if (src.beam === 'pulse') flashBeam(sc, fromTip(segs, off === Math.PI ? 6 : src.len - 1), color, width);
         else {
           // a held beam is redrawn every frame from the hand (see update), so it never flickers between ticks
           this.beamT = 0.1;
           this.beamLook = {
-            range: src.range * rangeMul,
+            range,
             bounces: (src.bounce || 0) + (this.grease ? 1 : 0),
             color,
             width,
+            angles,
           };
           for (const s of segs) if (Math.random() < 0.5) sc.fx.sparks(s.x2, s.y2, color, 1);
         }
       }
       count = 0;
     }
+    let firstShot: (ShotOptions & { dmg: number }) | null = null;
     for (let i = 0; i < count; i++) {
       let a = a0;
       const sp = (spread * Math.PI) / 180;
@@ -1382,6 +1471,8 @@ export class Player {
         far: src.far,
         trick: src.trick,
         knock: src.knock,
+        // seen from the tip of the gun on, not from inside the robot
+        hide: src.ring || src.orbit ? 0 : src.len + 1,
       };
       if (id === 'stapler') o.tint = 0xd9e2f2;
       if (id === 'bolter') {
@@ -1477,14 +1568,14 @@ export class Player {
       if (id === 'coin') o.coin = true;
       if (id === 'wrench') {
         o.boomerang = true;
-        o.gun = g;
+        if (i === 0) o.gun = g; // only the first one is your gun: an extra wrench just flies out and back
         o.range = src.range;
         o.life = 6;
         g.out = true;
       }
       if (id === 'gyro') {
         o.orbit = src.orbit;
-        o.slot = slot;
+        o.slot = (slot + 3 * i) % 6; // an extra orb goes to the other side
         o.life = src.orbit;
         if (C.has('glitter')) o.dance = 1.2;
       }
@@ -1503,25 +1594,29 @@ export class Player {
         o.scale = 1 + 0.7 * c;
       }
       if (plain) {
-        // bullet upgrades change every shot
+        // bullet upgrades that change how a shot flies
         if (M.drill) o.pierce = (o.pierce || 0) + 1;
-        if (M.tesla) o.chain = Math.max(o.chain || 0, 1);
-        if (M.sauce) o.burn = Math.max(o.burn || 0, 2);
-        if (M.freezer) o.chill = Math.max(o.chill || 0, 0.6);
         if (M.seeker && !NO_BOUNCE[o.kind]) o.homing = Math.max(o.homing || 0, 2.4);
-        if (M.bore) {
-          o.scale = (o.scale || 1) * 1.35;
-          o.rMul = 1.35;
-        }
         if (M.pop && !o.explode) {
           o.explode = 13;
           o.exDmg = o.dmg * 0.5;
+        }
+        if (M.grow) o.grow = true;
+        if (M.split && !o.explode) o.split = true;
+      }
+      {
+        // and the ones that change what it does when it hits: these work on every gun, the wrench and the orbs too
+        if (M.tesla) o.chain = Math.max(o.chain || 0, 1);
+        if (M.sauce) o.burn = Math.max(o.burn || 0, 2);
+        if (M.freezer) o.chill = Math.max(o.chill || 0, 0.6);
+        if (M.bore) {
+          o.scale = (o.scale || 1) * 1.35;
+          o.rMul = 1.35;
         }
         if (M.heavy) {
           o.dmg *= 1.15;
           if (!(o.knock! < 0)) o.knock = Math.max(o.knock || 0, 95); // a hook still pulls
         }
-        if (M.grow) o.grow = true;
         // Mood Ring: this room's mood rides on every shot
         if (this.mood === 0) {
           o.burn = Math.max(o.burn || 0, 2);
@@ -1537,15 +1632,14 @@ export class Player {
           o.paint = true;
           if (!o.tint) o.tint = 0xff8ab8;
         }
-        if (M.split && !o.explode) o.split = true;
-        if (M.lucky && luckyShot) {
+        if (luckyShot) {
           o.dmg *= 3;
           o.lucky = true;
           o.scale = (o.scale || 1) * 1.4;
           o.tint = 0xffd76a;
           o.glowMul = 1.7;
         }
-        if (M.bomb && bombShot && i === 0) {
+        if (bombShot && i === 0) {
           o.explode = Math.max(o.explode || 0, 30);
           o.exDmg = Math.max(o.exDmg || 0, o.dmg * 1.5);
           o.scale = (o.scale || 1) * 1.6;
@@ -1575,30 +1669,13 @@ export class Player {
         o.crit = true;
         o.pierce = 3;
       }
+      if (!firstShot) firstShot = o;
       sc.bullets.fire(o);
     }
 
-    // Rear Guard: one more shot, straight back
-    if (this.rear && plain && !src.beam && !src.ring && id !== 'coin') {
-      sc.bullets.fire({
-        x: bx,
-        y: by,
-        angle: a0 + Math.PI,
-        speed: src.speed,
-        kind: src.kind,
-        friendly: true,
-        dmg: src.dmg * dmgMul,
-        life: (src.range * rangeMul + src.len + 2) / src.speed,
-        pierce: src.pierce,
-        bounce: src.bounce,
-        explode: src.explode,
-        exDmg: (src.exDmg || 0) * dmgMul,
-        chain: src.chain,
-        burn: src.burn || (M.sauce ? 2 : 0),
-        chill: src.chill || (M.freezer ? 0.6 : 0),
-        homing: src.homing,
-      });
-    }
+    // Rear Guard: one more shot, straight back, with every upgrade the first one had
+    if (this.rear && !src.orbit && !src.ring && firstShot)
+      sc.bullets.fire({ ...firstShot, angle: a0 + Math.PI, coin: false, gun: undefined, hide: 7 });
     if (opener) sc.fx.text(this.x, this.y - 22, 'OPENER', '#ffd76a', 9, 10, 400);
     if (src.blow) sc.bullets.blow(this.x, this.y - 6, a0, 86, 0.6);
     const kick = src.kick * (full ? 2 : 1);
@@ -1646,6 +1723,7 @@ export class Player {
           burn: s2.burn,
           chill: s2.chill,
           homing: s2.homing,
+          hide: s2.len + 1,
         });
       }
       sc.fx.muzzle(mx + ox, my + oy, a0, FLASH_TINT[s2.kind] || 0xffe08a, 0.8);

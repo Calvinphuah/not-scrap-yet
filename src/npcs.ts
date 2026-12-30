@@ -92,28 +92,47 @@ export function showVisitor(sc: GameScene, r: Room) {
       },
     });
   } else if (id === 'rust') {
-    // rebuilds the gun in your hands into a better one
-    const next = () => {
-      const g = pl.gun,
-        want = RARITY_UP[GUNS[g.id].rarity];
-      const pool = Object.keys(GUNS).filter((k) => GUNS[k].rarity === want && !pl.has(k));
-      return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+    // rebuilds the gun in your hands into a better one. He says what you would get first, and only a second
+    // press does it. The offer for a gun stays the same, so asking again is not a free reroll.
+    const offers: Record<string, string | null> = {};
+    const offer = (): string | null => {
+      const g = pl.gun;
+      if (offers[g.id] === undefined || (offers[g.id] && pl.has(offers[g.id]!))) {
+        const want = RARITY_UP[GUNS[g.id].rarity],
+          pool = Object.keys(GUNS).filter((k) => GUNS[k].rarity === want && !pl.has(k));
+        offers[g.id] = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+      }
+      return offers[g.id];
     };
+    let askedFor = '',
+      askedAt = 0;
+    const asked = () => askedFor === pl.gun.id && sc.time.now - askedAt < 9000;
     sc.addInteract({
       ...base,
-      label: () =>
-        used
-          ? 'Talk to Rust'
-          : GUNS[pl.gun.id].rarity === 'starter'
-            ? 'Hold another gun for Rust to rebuild'
-            : 'Let Rust rebuild your ' + GUNS[pl.gun.id].name,
+      label: () => {
+        if (used) return 'Talk to Rust';
+        const mine = GUNS[pl.gun.id];
+        if (mine.rarity === 'starter') return 'Hold another gun for Rust to look at';
+        const to = asked() && offer();
+        return to ? 'Yes, trade ' + mine.name + ' for ' + GUNS[to].name : 'Ask Rust about your ' + mine.name;
+      },
       use: () => {
         if (used) return say('One rebuild per customer. Go and use it.');
-        if (GUNS[pl.gun.id].rarity === 'starter')
-          return deny('Not the Sparkplug. Never the Sparkplug. Show me another.');
+        const mine = GUNS[pl.gun.id];
+        if (mine.rarity === 'starter') return deny('Not the Sparkplug. Never the Sparkplug. Show me another.');
         if (pl.gun.out) return deny('Catch it first.');
-        const to = next();
+        const to = offer();
         if (!to) return deny('Nothing I can add to that one.');
+        if (!asked()) {
+          askedFor = pl.gun.id;
+          askedAt = sc.time.now;
+          sfx('swap');
+          sc.fx.icon(x, y - 44, 'gun_' + to, 2);
+          return say(
+            'I can turn your ' + mine.name + ' into a ' + GUNS[to].name + '. You will not get the old one back. Deal?',
+          );
+        }
+        if (sc.time.now - askedAt < 350) return; // one press must not ask and agree
         used = 1;
         const lvl = pl.gun.lvl || 0;
         pl.guns[pl.cur] = { id: to, clip: pl.clipSize(to), ammo: GUNS[to].ammo, lvl };

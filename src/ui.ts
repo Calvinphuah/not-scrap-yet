@@ -128,6 +128,7 @@ const ROOM_COL: Record<RoomType, number> = {
   boss: 0xff4d8d,
 };
 const even = (v: number) => Math.round(v / 2) * 2;
+const MOOD_TINT = [0xff9a3c, 0x9fdcff, 0xc8b0ff];
 const DISCO_LIGHTS = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 
 // items that change your shots. The HUD shows these so you can see what your bullets do.
@@ -145,7 +146,15 @@ const BULLET_ITEMS = [
   'twinbarrel',
   'splitter',
   'popcaps',
+  'snowball',
+  'grease',
+  'dice',
+  'rearguard',
+  'firstshot',
+  'moodring',
 ];
+// items that can be used up for a while. Their icon goes dim until they are ready again.
+const READY_ITEMS = ['lid', 'battery', 'keyring'];
 
 export class UIScene extends Phaser.Scene {
   /** what the HUD last drew */
@@ -194,6 +203,9 @@ export class UIScene extends Phaser.Scene {
   setOpenBtn!: Rect;
   flashR!: Phaser.GameObjects.Rectangle;
   tintR!: Phaser.GameObjects.Rectangle;
+  /** Scrap Storm: dark clouds along the top of the screen */
+  clouds: Image[] = [];
+  cloudK = 0;
   mapLegend!: PText;
   bookBtn!: Rect;
   bookBtnT!: PText;
@@ -308,6 +320,14 @@ export class UIScene extends Phaser.Scene {
     // a wash of colour over the whole screen: a quick flash when a gadget goes off, a steady tint while time is slow
     this.flashR = this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0xffffff).setOrigin(0).setAlpha(0);
     this.tintR = this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0x8fa8ff).setOrigin(0).setAlpha(0);
+    this.cloudK = 0;
+    this.clouds = [0, 1, 2, 3, 4, 5, 6].map((i) =>
+      this.add
+        .image(i * 160, i % 2 ? 6 : 26, 'atlas', 'stormcloud')
+        .setScale(4)
+        .setFlipX(i % 3 === 1)
+        .setVisible(false),
+    );
 
     // hearts, then one row of counters: key, scrap, EMP
     this.hearts = [];
@@ -1556,7 +1576,16 @@ export class UIScene extends Phaser.Scene {
 
     if (hit('full')) toggleFull(() => this.toast('Full screen is blocked in this view'));
     // Stopwatch and Slow Lens: the world goes blue while time is slow. Disco Ball: the lights change colour.
-    if (g.discoT > 0)
+    // the clouds of a Scrap Storm slide in from above, drift, and leave again
+    this.cloudK += ((g.stormT > 0 ? 1 : 0) - this.cloudK) * Math.min(1, this.game.loop.delta / 160);
+    const ck = this.cloudK;
+    this.clouds.forEach((im, i) => {
+      im.setVisible(ck > 0.02);
+      if (ck > 0.02)
+        im.setPosition(((i * 160 + g.time.now * 0.05) % 1120) - 80, (i % 2 ? 6 : 26) - 110 * (1 - ck)).setAlpha(0.92);
+    });
+    if (ck > 0.02) this.tintR.setFillStyle(0x0a0f1e).setAlpha(0.4 * ck);
+    else if (g.discoT > 0)
       this.tintR.setFillStyle(DISCO_LIGHTS[Math.floor(g.time.now / 180) % DISCO_LIGHTS.length]).setAlpha(0.13);
     else this.tintR.setFillStyle(0x8fa8ff).setAlpha(g.slowT > 0 ? 0.14 : 0);
     this.muteT.setText(isMuted() ? 'Sound is off (see Settings)' : '');
@@ -1690,19 +1719,23 @@ export class UIScene extends Phaser.Scene {
       this.hurt.setAlpha(pl.hp === 1 && !g.over ? 0.28 + Math.sin(this.time.now / 160) * 0.14 : 0);
 
     // your bullet upgrades, as a row of small icons under the counters
-    const mods = BULLET_ITEMS.filter((id) => pl.items.includes(id)),
-      mk = mods.join(',');
+    const mods = BULLET_ITEMS.concat(READY_ITEMS).filter((id) => pl.items.includes(id)),
+      off = (id: string) =>
+        (id === 'lid' && g.lidLeft <= 0) || (id === 'battery' && g.batteryUsed) || (id === 'keyring' && !!g.masterUsed),
+      mk = mods.map((id) => id + (off(id) ? '-' : '')).join(',') + (mods.includes('moodring') ? pl.mood : '');
     if (mk !== this.modKey) {
+      const grew = mods.length > this.modIcons.length;
       this.modKey = mk;
       for (const im of this.modIcons) im.destroy();
       this.modIcons = mods.map((id, i) =>
         this.add
           .image((this.g.inp && this.g.inp.touch ? 76 : 28) + i * 24, 104, 'atlas', 'it_' + id)
           .setScale(2)
-          .setAlpha(0.95),
+          .setAlpha(off(id) ? 0.3 : 0.95)
+          .setTint(id === 'moodring' ? MOOD_TINT[pl.mood] || 0xffffff : 0xffffff),
       );
       const last = this.modIcons[this.modIcons.length - 1];
-      if (last) {
+      if (last && grew) {
         last.setScale(3.4);
         this.tweens.add({ targets: last, scale: 2, duration: 350, ease: 'Back.easeOut' });
       }

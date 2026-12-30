@@ -26,6 +26,8 @@ export interface BeamOptions {
   burn?: number;
   /** no hit sound or flash per enemy: for beams that tick many times a second */
   quiet?: boolean;
+  /** runs for each enemy just before the beam hurts it. Returns how much harder the hit is (1 = no change). */
+  onHit?: (e: Enemy) => number;
 }
 
 const STEP = 3;
@@ -89,10 +91,19 @@ export function castBeam(sc: GameScene, x: number, y: number, angle: number, o: 
         if (distToSeg(e.x, e.y - e.oy, s) > e.r + o.width) continue;
         done.add(e);
         if (o.burn) e.burnT = Math.max(e.burnT, o.burn);
-        sc.hitEnemy(e, o.dmg, null, o.quiet);
+        sc.hitEnemy(e, o.dmg * (o.onHit ? o.onHit(e) : 1), null, o.quiet);
       }
   }
   return segs;
+}
+
+/** The same path without its first few pixels: a beam starts at the hand, but should be seen from the gun's tip. */
+export function fromTip(segs: BeamSeg[], len: number): BeamSeg[] {
+  if (!segs.length) return segs;
+  const f = segs[0],
+    d = Math.hypot(f.x2 - f.x1, f.y2 - f.y1);
+  if (d <= len) return segs.slice(1);
+  return [{ ...f, x1: f.x1 + ((f.x2 - f.x1) * len) / d, y1: f.y1 + ((f.y2 - f.y1) * len) / d }, ...segs.slice(1)];
 }
 
 /** Draws a beam path: a soft wide glow, the coloured beam, and a white core. */

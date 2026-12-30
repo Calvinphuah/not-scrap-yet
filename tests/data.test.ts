@@ -170,7 +170,7 @@ describe('chest rarity', () => {
     const rng = mulberry32(99);
     const count: Record<string, number> = {};
     for (let i = 0; i < n; i++) {
-      const r = rollChestRarity(rng, kind, false, null, floor);
+      const r = rollChestRarity(rng, kind, 0, null, floor);
       count[r] = (count[r] ?? 0) + 1;
     }
     return count;
@@ -214,5 +214,18 @@ describe('chest rarity', () => {
     expect(formsFor((x) => ['hotsauce', 'hotloads', 'ember'].includes(x))).toEqual(['furnace']);
     expect(formOf('pup')).toBe('packleader');
     expect(formOf('sparkplug')).toBeNull();
+  });
+
+  it('makes chests better with each lucky thing, and stops at two', () => {
+    const good = (lucky: number) => {
+      const rng = mulberry32(7);
+      let n = 0;
+      for (let i = 0; i < 4000; i++)
+        if (['epic', 'legendary'].includes(rollChestRarity(rng, 'normal', lucky, null, 1))) n++;
+      return n;
+    };
+    expect(good(1)).toBeGreaterThan(good(0) * 1.3);
+    expect(good(2)).toBeGreaterThan(good(1) * 1.3);
+    expect(good(3)).toBe(good(2));
   });
 });

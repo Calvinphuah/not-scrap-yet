@@ -129,6 +129,7 @@ export class Bullets {
     b.retarget = 0;
     b.target = null;
     b.hit.length = 0;
+    b.hide = o.hide || 0;
     const sc0 = o.scale || 1;
     b.spr
       .setFrame(k.f)
@@ -152,6 +153,10 @@ export class Bullets {
       .setAlpha(o.glowMul ? 0.85 : o.friendly ? 0.55 : 0.75);
     if (o.stretch && k.rot) b.spr.scaleX *= o.stretch;
     b.baseScale = sc0;
+    if (b.hide > 0) {
+      b.spr.setVisible(false);
+      b.glow.setVisible(false);
+    }
     this.list.push(b);
     return b;
   }
@@ -363,6 +368,11 @@ export class Bullets {
       const sx = (b.vx * dt) / steps,
         sy = (b.vy * dt) / steps;
       b.travel += dist;
+      if (b.hide > 0 && b.travel >= b.hide) {
+        b.hide = 0;
+        b.spr.setVisible(true);
+        b.glow.setVisible(true);
+      }
       for (let s = 0; s < steps && b.active; s++) {
         const ox = b.x,
           oy = b.y;

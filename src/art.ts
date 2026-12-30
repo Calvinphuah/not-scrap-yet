@@ -1565,6 +1565,55 @@ export function buildArt(scene: Phaser.Scene) {
   for (const id in NPC_ART) s.map('npc_' + id, NPC_ART[id]);
   s.map('keeper0', KEEPER[0]);
   s.map('keeper1', KEEPER[1]);
+  // Scrap Storm: a dark cloud (the HUD draws it along the top), and the pressed cube of junk that ends it
+  s.add(
+    'stormcloud',
+    72,
+    24,
+    (g) => {
+      const lumps = [
+        [9, 9, 8],
+        [21, 11, 11],
+        [35, 9, 10],
+        [48, 12, 11],
+        [61, 9, 9],
+      ];
+      for (const [x, y, k] of lumps) disc(g, '#1a2030', x, y, k);
+      for (const [x, y, k] of lumps) disc(g, '#2b3245', x, y - 3, k - 2.5);
+      for (const [x, y, k] of lumps) disc(g, '#3f4963', x - 1, y - 6, k - 6);
+    },
+    null,
+  );
+  s.add(
+    'junkcube',
+    30,
+    28,
+    (g) => {
+      r(g, P.dk, 1, 1, 28, 26);
+      const bits: [string, number, number, number, number][] = [
+        [P.steel, 2, 2, 9, 7],
+        [P.amber, 12, 2, 7, 5],
+        [P.steel2, 20, 2, 8, 9],
+        [P.pink2, 2, 10, 6, 6],
+        [P.steel, 9, 8, 10, 8],
+        [P.gold, 20, 12, 8, 5],
+        [P.steel2, 2, 17, 11, 9],
+        [P.amber2, 14, 17, 6, 9],
+        [P.steel, 21, 18, 7, 8],
+      ];
+      for (const [c, x, y, w, h] of bits) {
+        r(g, c, x, y, w, h);
+        r(g, 'rgba(255,255,255,0.35)', x, y, w, 1);
+        r(g, 'rgba(0,0,0,0.35)', x, y + h - 1, w, 1);
+      }
+      disc(g, P.dk, 14, 12, 2.4);
+      r(g, P.dk, 23, 5, 2, 3);
+      r(g, P.dk, 5, 20, 5, 1);
+      r(g, P.dk, 5, 22, 5, 1);
+    },
+    P.out,
+    true,
+  );
   s.map('scrap0', SCRAP_BITS[0]);
   s.map('scrap1', SCRAP_BITS[1]);
   s.map('scrap_ic', SCRAP_IC);

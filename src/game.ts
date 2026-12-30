@@ -77,6 +77,19 @@ interface GameData {
   shift?: string | null;
 }
 
+/** what falls out of a Scrap Storm */
+const JUNK = [
+  'scrap0',
+  'scrap1',
+  'it_spring',
+  'it_lid',
+  'it_boots',
+  'it_luckycog',
+  'it_battery',
+  'it_magnet',
+  'it_toolbelt',
+];
+
 /** A prize: either a gun or item, or a pile of scrap. */
 interface Loot {
   id?: string;
@@ -189,6 +202,10 @@ export class GameScene extends Phaser.Scene {
   creative = false;
   /** Disco Ball: seconds of coloured lights left */
   discoT = 0;
+  /** Scrap Storm: seconds left, and the timers for the light rain and the heavy hits */
+  stormT = 0;
+  stormRain = 0;
+  stormCd = 0;
   peels: { x: number; y: number; t: number; spr: Image }[] = [];
   turrets!: Turret[];
   belts!: Belt[];
@@ -272,6 +289,7 @@ export class GameScene extends Phaser.Scene {
     this.turrets = [];
     this.slowT = 0;
     this.discoT = 0;
+    this.stormT = 0;
     this.peels = [];
     this.jamT = 0;
     this.camKX = 0;
@@ -478,33 +496,170 @@ export class GameScene extends Phaser.Scene {
     }
     this.fx.ring(pl.x, pl.y - 7, 9, 0x7ef4ff, 500);
   }
-  // Scrap Storm: a blast lands on every enemy
+  // Scrap Storm: clouds roll in and it rains junk. Three heavy waves hit every enemy, then one huge cube ends it.
   scrapStorm() {
+    this.stormT = 3;
+    this.stormRain = 0;
+    this.stormCd = 0.45;
+    sfx('thunder');
+    this.fx.shake(800, 0.006);
+  }
+  updateStorm(dt: number) {
     const pl = this.player;
-    let i = 0;
-    for (const e of this.enemies) {
-      if (e.dead || !e.live) continue;
-      this.time.delayedCall(250 + i++ * 70, () => {
+    this.stormT = Math.max(0, this.stormT - dt);
+    if (this.over || this.leaving) {
+      this.stormT = 0;
+      return;
+    }
+    // light junk, all over the room (or around you, in a corridor)
+    const r = this.curRoom,
+      view = (v: number, c: number, half: number) => Math.min(c + half, Math.max(c - half, v));
+    this.stormRain -= dt;
+    while (this.stormRain <= 0) {
+      this.stormRain += 0.028;
+      const x = r ? view((r.x + Math.random() * r.w) * TILE, pl.x, 230) : pl.x + (Math.random() - 0.5) * 300,
+        y = r ? view((r.y + Math.random() * r.h) * TILE, pl.y, 130) : pl.y + (Math.random() - 0.5) * 200;
+      if (this.solidAt(x, y) || this.pitAt(x, y)) continue;
+      const frame = JUNK[Math.floor(Math.random() * JUNK.length)];
+      this.fx.drop(
+        frame,
+        x,
+        y,
+        () => {
+          this.fx.dustAt(x, y, 2);
+          this.fx.chips(x, y - 2, 0xb9c5d9, 3);
+          // it lies there for a moment and fades: nothing stays that could be taken for a pickup
+          const im = this.add
+            .image(x, y - 2, 'atlas', frame)
+            .setDepth(y - 4)
+            .setTint(0x8a93a8)
+            .setAngle(Math.random() * 50 - 25);
+          this.tweens.add({ targets: im, alpha: 0, delay: 350, duration: 450, onComplete: () => im.destroy() });
+          sfx('clank');
+          for (const e of this.enemies)
+            if (!e.dead && e.live && Math.hypot(e.x - x, e.y - y) < e.r + 8)
+              this.hitEnemy(e, 5 * pl.dmgMul, null, true);
+        },
+        1.5,
+        undefined,
+        300,
+      );
+    }
+    // the heavy waves
+    this.stormCd -= dt;
+    if (this.stormCd <= 0 && this.stormT > 0.6) {
+      this.stormCd = 0.75;
+      sfx('thunder');
+      this.flash(0xfff4d0, 0.3, 200);
+      this.fx.shake(260, 0.009);
+      let i = 0;
+      for (const e of this.enemies.slice()) {
+        if (e.dead || !e.live) continue;
+        this.time.delayedCall(35 * i++, () => this.stormHit(e));
+      }
+    }
+    if (this.stormT <= 0) this.stormEnd();
+  }
+  // one lump lands on one enemy. It cannot miss: it goes where the enemy is by the time it lands.
+  stormHit(e: Enemy) {
+    if (e.dead || this.over) return;
+    this.fx.drop(
+      'scrap' + (Math.random() < 0.5 ? 0 : 1),
+      e.x,
+      e.y,
+      () => {
         if (e.dead) return;
         const x = e.x,
           y = e.y - e.oy;
-        // a lump of scrap comes down on it
-        this.fx.drop(
-          'scrap1',
-          x,
-          y,
-          () => {
-            if (e.dead) return;
-            this.fx.glow(x, y, 0xffd76a, 2, 200);
-            this.explode(x, y, 28, (e.def.boss ? 150 : 90) * pl.dmgMul, true, null);
-          },
-          3,
-          undefined,
-          220,
-        );
-      });
+        this.fx.boom(x, y, 22, 0xffd76a);
+        this.fx.chips(x, y, 0xcf9658, 6);
+        sfx('explode');
+        this.fx.lightning(x + (Math.random() - 0.5) * 30, y - 130, x, y, 0xffe9b0);
+        if (!e.def.boss) e.stun = Math.max(e.stun, 0.35);
+        this.hitEnemy(e, (e.def.boss ? 45 : 35) * this.player.dmgMul, null, true);
+      },
+      3,
+      undefined,
+      220,
+    );
+  }
+  // the end of the storm: a pressed cube of junk falls on the toughest enemy left
+  stormEnd() {
+    const pl = this.player;
+    let tgt: Enemy | null = null;
+    for (const e of this.enemies)
+      if (!e.dead && e.live && (!tgt || (e.def.boss ? 1e6 : 0) + e.hp > (tgt.def.boss ? 1e6 : 0) + tgt.hp)) tgt = e;
+    const p = tgt
+      ? { x: tgt.x, y: tgt.y }
+      : this.freeSpotNear(pl.x + Math.cos(pl.aim) * 70, pl.y + Math.sin(pl.aim) * 60);
+    sfx('whistle');
+    this.fx.ring(p.x, p.y, 0.6, 0xffd76a, 420, 5);
+    this.fx.drop(
+      'junkcube',
+      p.x,
+      p.y,
+      () => {
+        // it follows its target down
+        const x = tgt && !tgt.dead ? tgt.x : p.x,
+          y = tgt && !tgt.dead ? tgt.y : p.y;
+        this.flash(0xffe9b0, 0.55, 420);
+        this.explode(x, y - 6, 66, 80 * pl.dmgMul, true, null);
+        this.fx.ring(x, y, 12, 0xffd76a, 520);
+        this.fx.ring(x, y, 7, 0xffffff, 380);
+        this.fx.shake(520, 0.02);
+        this.fx.text(x, y - 24, 'CRUNCH!', '#ffd76a', 14, 22, 900);
+        for (let i = 0; i < 4; i++) this.fx.chips(x, y, [0xb9c5d9, 0xcf9658, 0xffd76a, 0x8a93a8][i], 9);
+        sfx('thunder');
+        this.fx.decal('scorch', x, y, 0x1a1420, 0.7, 2.2);
+        for (let i = 0; i < 5; i++) this.spawnPickup('scrap', x, y, 1);
+      },
+      2.4,
+      undefined,
+      420,
+    );
+  }
+  /**
+   * What your bullet upgrades do to an enemy hit by something that is not a bullet: a laser, the Shop Vac, an anvil.
+   * `dmg` is a full hit. `k` is the share of one this touch is worth: guns that hit many times a second pass a small
+   * one, so they gain as much as the others. With a point to push from, Heavy Rounds shove too.
+   */
+  upgradeHit(e: Enemy, dmg: number, k: number, x?: number, y?: number) {
+    const pl = this.player,
+      M = pl.mods,
+      now = this.time.now,
+      go = () => k >= 1 || Math.random() < k,
+      ex = e.x,
+      ey = e.y - e.oy;
+    if (M.sauce || pl.mood === 0) e.burnT = Math.max(e.burnT, 2);
+    if (M.freezer || pl.mood === 1) this.chillEnemy(e, 0.6 * k);
+    if (M.paint) {
+      if (!(e.paintUntil! > now)) this.fx.chips(ex, ey, 0xff4d8d, 5);
+      e.paintUntil = now + 4000;
     }
-    this.fx.shake(300, 0.008);
+    if (M.heavy && x !== undefined && y !== undefined && e.type !== 'pylon') {
+      const d = Math.hypot(ex - x, ey - y) || 1,
+        push = (95 * k) / (e.def.boss ? 8 : 1);
+      e.kx += ((ex - x) / d) * push;
+      e.ky += ((ey - y) / d) * push;
+    }
+    if ((M.tesla || pl.mood === 2) && go()) this.chainFrom(e, 1, dmg * 0.7, [e]);
+    if (M.pop && go()) this.explode(ex, ey, 13, dmg * 0.5, true, null);
+    if (M.split && go()) {
+      const a = x !== undefined && y !== undefined ? Math.atan2(ey - y, ex - x) : pl.aim;
+      for (const s of [-0.6, 0.6])
+        this.bullets.fire({
+          x: ex + Math.cos(a + s) * (e.r + 7),
+          y: ey + Math.sin(a + s) * (e.r + 7),
+          angle: a + s,
+          speed: 300,
+          kind: 'rivet',
+          friendly: true,
+          dmg: dmg * 0.45,
+          life: 0.45,
+          scale: 0.7,
+          tint: 0x7ef4ff,
+        });
+    }
   }
   // Buddy Bot: a small drone that circles you and shoots the nearest enemy it can see
   updateBuddy(dt: number) {
@@ -915,7 +1070,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
   chestRoll(kind: string) {
-    return rollChestRarity(this.rng, kind, this.player.lucky || this.is('lucky'), this.chestBias, this.floor);
+    return rollChestRarity(this.rng, kind, this.player.lucky + (this.is('lucky') ? 1 : 0), this.chestBias, this.floor);
   }
 
   get ui() {
@@ -1943,13 +2098,14 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.player.items.includes('siphon') && ++this.player.siphonN >= 20) {
+      // at full health it waits, and heals on the first kill after you are hurt
       const pl = this.player;
-      pl.siphonN = 0;
       if (pl.hp < pl.maxHp && !pl.dead) {
+        pl.siphonN = 0;
         pl.hp++;
         sfx('heart');
         this.fx.text(pl.x, pl.y - 24, 'OIL SIPHON', '#5cc4aa', 10);
-        this.fx.icon(pl.x, pl.y - 38, 'it_siphon', 3);
+        this.fx.icon(pl.x, pl.y - 38, 'it_siphon', 2);
       }
     }
     if (this.suppressDrops) return;
@@ -2137,10 +2293,11 @@ export class GameScene extends Phaser.Scene {
           if (!this.over) this.explode(x, y, big ? 48 : 28, (big ? 18 : 12) * this.player.dmgMul, true, null);
         });
       }
-      if (q >= 0.34 && this.player.items.includes('party')) {
+      if (this.player.items.includes('party')) {
         this.spawnPickup('scrap', x, y + 6, 1);
-        this.fx.sparks(x, y, 0xff7aa8, 5);
-        this.fx.sparks(x, y, 0x7ef4ff, 5);
+        for (const c of [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff]) this.fx.sparks(x, y, c, 5);
+        this.fx.notes(x, y - 6, 3);
+        sfx('pop');
       }
       if (q < 0.34) {
         const n = 1 + Math.floor(Math.random() * 2);
@@ -2164,21 +2321,26 @@ export class GameScene extends Phaser.Scene {
 
   hurtPlayer(n: number, sx: number, sy: number) {
     const pl = this.player;
-    if (!pl.vulnerable() || this.over || this.god) return;
+    // in the test room with damage off a hit costs nothing, but the items that react to one still go off
+    const free = this.creative && !!this.god;
+    if (!pl.vulnerable() || this.over || (this.god && !free)) return;
     if (this.lidLeft > 0 && pl.items.includes('lid')) {
       // Pot Lid: the first hit in a room just rings off it
       this.lidLeft--;
       pl.invT = 0.9;
       sfx('catch');
       this.fx.text(pl.x, pl.y - 22, 'CLANG!', '#b9c5d9');
-      this.fx.icon(pl.x, pl.y - 34, 'it_lid', 3);
+      this.fx.icon(pl.x, pl.y - 34, 'it_lid', 2);
       this.fx.ring(pl.x, pl.y - 7, 2, 0xb9c5d9, 240);
       this.bullets.clearEnemy(pl.x, pl.y - 7, 30);
       if (pl.combos.has('porcupine')) this.spikes(pl.x, pl.y - 7);
       return;
     }
-    pl.damage(n);
-    dareHit(this);
+    if (free) pl.invT = 1.15;
+    else {
+      pl.damage(n);
+      dareHit(this);
+    }
     if (pl.items.includes('thorns')) {
       this.spikes(pl.x, pl.y - 7);
       this.fx.icon(pl.x - 14, pl.y - 34, 'it_thorns', 2);
@@ -2196,6 +2358,10 @@ export class GameScene extends Phaser.Scene {
     if (pl.hp > 0 && pl.items.includes('panic')) {
       this.empBlast(pl.x, pl.y - 6);
       this.fx.icon(pl.x + 14, pl.y - 34, 'it_panic', 2);
+    }
+    if (free) {
+      this.fx.text(pl.x, pl.y - 20, 'HIT', '#ff7a8a', 9, 10, 500);
+      return;
     }
     sfx('hurt');
     this.fx.shake(220, 0.012);
@@ -2334,7 +2500,7 @@ export class GameScene extends Phaser.Scene {
   bees(x: number, y: number) {
     const pl = this.player,
       n = pl.combos.has('queen') ? 10 : 5;
-    this.fx.icon(x, y - 30, 'it_bees', 3);
+    this.fx.icon(x, y - 30, 'it_bees', 2);
     for (let i = 0; i < n; i++)
       this.bullets.fire({
         x,
@@ -2377,6 +2543,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const e of this.enemies) {
       if (e.dead || !e.live || !inCone(e.x, e.y - e.oy, e.r)) continue;
+      this.upgradeHit(e, dmg * 5, 0.2);
       this.hitEnemy(e, dmg, null, true);
       if (e.def.boss || e.type === 'pylon' || e.type === 'sprinkler') continue;
       const d = Math.hypot(e.x - x, e.y - e.oy - y) || 1;
@@ -2393,7 +2560,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
   // Anvil Remote: something heavy falls where you pointed
-  dropAnvil(x: number, y: number, dmg: number, piano: boolean) {
+  dropAnvil(x: number, y: number, dmg: number, piano: boolean, size = 1) {
     const pl = this.player;
     // it cannot land inside a wall: aim past one and it falls just in front of it
     const d = Math.hypot(x - pl.x, y - (pl.y - 6)),
@@ -2426,7 +2593,9 @@ export class GameScene extends Phaser.Scene {
       tx,
       ty + 4,
       () => {
-        const r = piano ? 48 : 28;
+        const r = (piano ? 48 : 28) * size;
+        for (const e of this.enemies.slice())
+          if (!e.dead && e.live && Math.hypot(e.x - tx, e.y - e.oy - ty) < r + e.r) this.upgradeHit(e, dmg, 1, tx, ty);
         this.explode(tx, ty, r, dmg * (piano ? 2 : 1), true, null);
         this.fx.text(tx, ty - 16, piano ? 'PIANO!' : 'CLANG!', piano ? '#ffd76a' : '#b9c5d9', 12, 16, 700);
         this.fx.shake(piano ? 320 : 180, piano ? 0.016 : 0.01);
@@ -2436,7 +2605,7 @@ export class GameScene extends Phaser.Scene {
           if (!e.dead && e.live && !e.def.boss && Math.hypot(e.x - tx, e.y - e.oy - ty) < r + e.r)
             e.stun = Math.max(e.stun, 0.8);
       },
-      piano ? 2.6 : 1.5,
+      (piano ? 2.6 : 1.5) * size,
       piano ? 0x4a3a2a : undefined,
       340,
     );
@@ -2857,7 +3026,7 @@ export class GameScene extends Phaser.Scene {
     if (pl0.mood >= 0) {
       // Mood Ring: a new mood for this fight
       pl0.mood = (pl0.mood + 1 + Math.floor(Math.random() * 2)) % 3;
-      this.fx.icon(pl0.x, pl0.y - 38, 'it_moodring', 3);
+      this.fx.icon(pl0.x, pl0.y - 38, 'it_moodring', 2);
       this.fx.text(
         pl0.x,
         pl0.y - 24,
@@ -3020,7 +3189,7 @@ export class GameScene extends Phaser.Scene {
       pl.hp = Math.min(pl.maxHp, pl.hp + (pl.combos.has('packed') ? 2 : 1));
       sfx('heart');
       this.fx.text(pl.x, pl.y - 22, 'Lunch break', '#f39678');
-      this.fx.icon(pl.x, pl.y - 36, 'it_lunch', 3);
+      this.fx.icon(pl.x, pl.y - 36, 'it_lunch', 2);
     }
     const n = 2 + Math.floor(Math.random() * 3);
     this.spawnPickup('scrap', spot.x, spot.y, 1);
@@ -3147,7 +3316,7 @@ export class GameScene extends Phaser.Scene {
     if (!c.free && pl.items.includes('keyring') && !this.masterUsed) {
       this.masterUsed = true;
       this.fx.text(c.x, c.y - 30, 'MASTER KEY', '#ffc93c', 10);
-      this.fx.icon(c.x, c.y - 44, 'it_keyring', 3);
+      this.fx.icon(c.x, c.y - 44, 'it_keyring', 2);
     } else if (!c.free) {
       if (pl.keys < 1) {
         this.toast('You need a key. The shop sells them.', '#ffd866');
@@ -3705,7 +3874,7 @@ export class GameScene extends Phaser.Scene {
     this.slot = m;
   }
   rollSlot(pity = false): SlotResult {
-    const lucky = this.player.lucky,
+    const lucky = this.player.luckySpin,
       q = Math.random();
     const pick = (w: Record<string, number>) => {
       let t = 0;
@@ -4020,6 +4189,7 @@ export class GameScene extends Phaser.Scene {
     const en = this.enemies;
     if (this.slowT > 0) this.slowT -= dt;
     if (this.discoT > 0) this.discoT -= dt;
+    if (this.stormT > 0) this.updateStorm(dt);
     if (this.creative) {
       // nothing runs out in the test room
       for (const g of this.player.guns) g.ammo = GUNS[g.id].ammo;
