@@ -58,7 +58,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **TypeScript** in strict mode, with shared types for the data tables, the level and everything that moves.
 - **Phaser 3** for rendering and scenes, bundled with **Vite**.
 - **No image or sound files**: every sprite is drawn in code onto one texture atlas at start-up, and every sound is made with the Web Audio API.
-- **No third-party requests**: the engine and the one font ship with the site.
+- **No third-party requests**: the engine and the fonts ship with the site.
 - **Safety**: `public/_headers` sets a content security policy for Cloudflare Pages that allows only the site's own files, with no inline scripts. Saved settings stay in the browser's local storage.
 - **Checks**: ESLint, Prettier, unit tests (Vitest) for the data tables and the level generator, and a GitHub Actions workflow that runs all of them plus the build.
 - Game logic takes about 0.4 ms per frame in a busy boss fight (measured in headless Chromium), so it has plenty of room at 60 frames a second.
@@ -81,6 +81,8 @@ src/bullets.ts    bullet pool and collisions
 src/dungeon.ts    level generator
 src/ui.ts         HUD, map, inventory, settings, end screens
 src/art.ts, src/sprites.ts   pixel art drawn in code
+src/res.ts        how finely the game is drawn, and stepping down on slow computers
+src/ptext.ts, src/smallfont.ts   crisp pixel text
 src/audio.ts      sound effects and music
 src/data.ts       guns, items, combos, enemies, story text
 src/types.ts      shared types
@@ -112,4 +114,4 @@ The build is a plain static site, hosted on Cloudflare and redeployed from this 
 
 [MIT](LICENSE) © Calvin Phuah.
 
-The game bundles [Phaser](https://phaser.io) (MIT) and the [Tiny5](https://fonts.google.com/specimen/Tiny5) font (SIL Open Font License).
+The game bundles [Phaser](https://phaser.io) (MIT), the [Tiny5](https://fonts.google.com/specimen/Tiny5) font for the logos, and letters from [Galmuri11 Bold](https://github.com/quiple/galmuri) for the small text (both SIL Open Font License, see `licenses/`).

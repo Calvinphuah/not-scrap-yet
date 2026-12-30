@@ -9,13 +9,14 @@ import { GameScene } from './game.js';
 import { UIScene } from './ui.js';
 import { initAudio } from './audio.js';
 import { endFrame, onAnyKey } from './keys.js';
+import { RES, watchRes } from './res.js';
 
 window.__debug = new URLSearchParams(window.location.search).has('debug');
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: VIEW_W,
-  height: VIEW_H,
+  width: VIEW_W * RES,
+  height: VIEW_H * RES,
   backgroundColor: '#0a0d14',
   pixelArt: true,
   roundPixels: false,
@@ -31,6 +32,7 @@ if (window.__debug) window.__game = game;
 // Browsers only allow sound after a real click, tap or key press.
 for (const ev of ['pointerup', 'touchend', 'click']) window.addEventListener(ev, initAudio, { passive: true });
 onAnyKey(initAudio);
+game.events.once('ready', () => watchRes(game));
 // key presses last one frame
 game.events.on('poststep', endFrame);
 // click the game so the keyboard goes to it

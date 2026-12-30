@@ -1,16 +1,17 @@
 import Phaser from 'phaser';
+import { SMALL_FONT, SMALL_ROWS } from './smallfont.js';
 // Crisp pixel text and pixel panels for the HUD.
-// Letters come from the Tiny5 font (SIL Open Font License) read at its native 8px size as hard
-// 1-bit pixels, so nothing is ever blurred. Big numbers use a hand-drawn bold digit set.
+// Words use Galmuri11 Bold (see smallfont.ts) as hard 1-bit pixels, one font pixel to one grid pixel, so
+// nothing is ever blurred. The chunky logos use Tiny5 (SIL Open Font License). Big numbers are hand-drawn.
 const INK_DARK = '#0b0e16';
 const TINY_CHARS = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~';
 
-export type FontName = 'tiny' | 'big';
+export type FontName = 'small' | 'tiny' | 'big';
 export type TextAlign = 'left' | 'center' | 'right';
 
 /** Options for ptext() and the PText constructor. */
 export interface PTextOptions {
-  /** screen pixels per font pixel (default 2) */
+  /** size: 2 for normal words on screen (default), 1 in the world (its camera doubles it), 4 for headlines */
   px?: number;
   font?: FontName;
   /** dark one-pixel outline around the letters (default true) */
@@ -18,7 +19,7 @@ export interface PTextOptions {
   align?: TextAlign;
   /** wrap width in screen pixels; 0 means no wrapping */
   wrap?: number;
-  /** font pixels between lines (default 2) */
+  /** extra space between lines, in steps of two pixels (default 2) */
   gap?: number;
   /** one CSS colour per font row, painted over the letters */
   ramp?: (string | null)[] | null;
@@ -57,6 +58,8 @@ interface PixelFont {
   cv: HTMLCanvasElement;
   map: Record<string, Glyph>;
   rows: number;
+  /** font pixels per unit of `px`: the small font is twice as fine as the others */
+  fine: number;
 }
 
 // extra symbols for the small font (9 rows, baseline under row 6)
@@ -94,7 +97,7 @@ const BIG: Record<string, string[]> = {
   ' ': ['', '', '', '', '', '', '', ''],
 };
 
-const FONTS: Record<FontName, PixelFont | null> = { tiny: null, big: null };
+const FONTS: Record<FontName, PixelFont | null> = { small: null, tiny: null, big: null };
 let scratchW: HTMLCanvasElement, scratchD: HTMLCanvasElement, scratchO: HTMLCanvasElement;
 
 function mk(w: number, h: number) {
@@ -104,7 +107,7 @@ function mk(w: number, h: number) {
   return c;
 }
 
-function buildFont(rows: number, list: GlyphSource[]): PixelFont {
+function buildFont(rows: number, list: GlyphSource[], fine = 1): PixelFont {
   // list: [char, bitmapRows or null, advance]
   let total = 0;
   for (const it of list) total += it.w + 1;
@@ -120,7 +123,7 @@ function buildFont(rows: number, list: GlyphSource[]): PixelFont {
     map[it.ch] = { x, w: it.w, adv: it.adv };
     x += it.w + 1;
   }
-  return { cv, map, rows };
+  return { cv, map, rows, fine };
 }
 
 export function initFont() {
@@ -158,6 +161,31 @@ export function initFont() {
     list.push({ ch, rows, w, adv: w + 1 });
   }
   FONTS.tiny = buildFont(ROWS, list);
+  const small: GlyphSource[] = [];
+  for (const ch in SMALL_FONT) {
+    const [adv, top, bits] = SMALL_FONT[ch],
+      rows: string[] = new Array(top).fill('');
+    let w = adv;
+    if (bits)
+      for (const hex of bits.split(',')) {
+        // lowest bit first: the left-most pixel
+        const row = parseInt(hex, 16).toString(2).split('').reverse().join('').replace(/0/g, '.').replace(/1/g, '#');
+        rows.push(row);
+        w = Math.max(w, row.length);
+      }
+    small.push({ ch, rows, w, adv });
+  }
+  // the symbols are the old ones, each pixel doubled
+  for (const ch in TINY_EXTRA) {
+    if (SMALL_FONT[ch]) continue;
+    const rows = TINY_EXTRA[ch].flatMap((r) => {
+        const d = r.replace(/./g, '$&$&');
+        return [d, d];
+      }),
+      w = Math.max(...rows.map((r) => r.length));
+    small.push({ ch, rows, w, adv: w + 2 });
+  }
+  FONTS.small = buildFont(SMALL_ROWS, small, 2);
   const bl: GlyphSource[] = [];
   for (const ch in BIG) {
     const rows = BIG[ch],
@@ -165,9 +193,9 @@ export function initFont() {
     bl.push({ ch, rows, w, adv: w + 1 });
   }
   FONTS.big = buildFont(8, bl);
-  scratchW = mk(64, 16);
-  scratchD = mk(64, 16);
-  scratchO = mk(64, 16);
+  scratchW = mk(64, 32);
+  scratchD = mk(64, 32);
+  scratchO = mk(64, 32);
 }
 
 function lineWidth(f: PixelFont, s: string) {
@@ -223,7 +251,7 @@ export class PText extends Phaser.GameObjects.Image {
     this.pkey = key;
     this.ptex = scene.textures.get(key) as Phaser.Textures.CanvasTexture;
     this.px = o.px || 2;
-    this.font = FONTS[o.font || 'tiny']!;
+    this.font = FONTS[o.font || 'small']!;
     this.outline = o.outline !== false;
     this.align = o.align || 'left';
     this.wrap = o.wrap || 0;
@@ -257,12 +285,16 @@ export class PText extends Phaser.GameObjects.Image {
     if (str === this.str) return this;
     this.str = str;
     const f = this.font,
-      px = this.px,
-      pad = this.outline ? 1 : 0;
-    const lines = wrapLines(f, str, this.wrap ? Math.floor(this.wrap / px) : 0);
+      // size of one font pixel. Below 1 (words in the world) the picture is drawn at 1 and shown smaller.
+      unit = this.px / f.fine,
+      px = Math.max(1, unit),
+      pad = this.outline ? f.fine : 0,
+      gap = this.gap * f.fine;
+    this.setScale(unit / px);
+    const lines = wrapLines(f, str, this.wrap ? Math.floor(this.wrap / unit) : 0);
     const ws = lines.map((l) => lineWidth(f, l));
     const w = Math.max(1, ...ws),
-      h = lines.length * f.rows + (lines.length - 1) * this.gap;
+      h = lines.length * f.rows + (lines.length - 1) * gap;
     const W = w + pad * 2,
       H = h + pad * 2;
     for (const c of [scratchW, scratchD, scratchO]) {
@@ -276,7 +308,7 @@ export class PText extends Phaser.GameObjects.Image {
     gw.clearRect(0, 0, scratchW.width, scratchW.height);
     lines.forEach((l, i) => {
       let x = this.align === 'center' ? Math.floor((w - ws[i]) / 2) : this.align === 'right' ? w - ws[i] : 0;
-      const y = i * (f.rows + this.gap);
+      const y = i * (f.rows + gap);
       for (const ch of l) {
         const m = f.map[ch] || f.map['?'] || f.map[' '];
         if (m.w > 0) gw.drawImage(f.cv, m.x, 0, m.w, f.rows, x, y, m.w, f.rows);
@@ -303,8 +335,9 @@ export class PText extends Phaser.GameObjects.Image {
       gd.globalCompositeOperation = 'source-in';
       gd.fillStyle = INK_DARK;
       gd.fillRect(0, 0, w, h);
-      for (let dy = 0; dy <= 2; dy++)
-        for (let dx = 0; dx <= 2; dx++) if (dx !== 1 || dy !== 1) go.drawImage(scratchD, 0, 0, w, h, dx, dy, w, h);
+      for (let dy = 0; dy <= 2 * pad; dy++)
+        for (let dx = 0; dx <= 2 * pad; dx++)
+          if (dx !== pad || dy !== pad) go.drawImage(scratchD, 0, 0, w, h, dx, dy, w, h);
     }
     go.drawImage(scratchW, 0, 0, w, h, pad, pad, w, h);
     this.ptex.setSize(W * px, H * px);

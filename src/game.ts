@@ -33,6 +33,7 @@ import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
 import { endMech, updateCopies, updateMice } from './gadgets.js';
 import type { Copy, Mouse } from './gadgets.js';
+import { fitCamera } from './res.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
 import type { Dare } from './npcs.js';
 import { saveRun, clearRun, setSandbox } from './save.js';
@@ -383,7 +384,7 @@ export class GameScene extends Phaser.Scene {
     if (this.player.items.includes('floorplan')) this.revealAll();
 
     const cam = this.cameras.main;
-    cam.setZoom(ZOOM);
+    fitCamera(this, ZOOM);
     cam.setBackgroundColor('#0a0d14');
     this.camX = this.player.x;
     this.camY = this.player.y - 8;

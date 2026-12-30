@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { D } from './data.js';
 import { ptext } from './ptext.js';
 import { shakeMul } from './keys.js';
+import { RES } from './res.js';
 import type { GameScene } from './game.js';
 
 export class FX {
@@ -237,6 +238,6 @@ export class FX {
   }
   shake(dur: number, amt: number) {
     const m = shakeMul();
-    if (m > 0 && amt > 0) this.scene.cameras.main.shake(dur, amt * m);
+    if (m > 0 && amt > 0) this.scene.cameras.main.shake(dur, (amt * m) / (RES * RES)); // Phaser scales a shake with the size and the zoom
   }
 }

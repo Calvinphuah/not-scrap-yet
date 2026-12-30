@@ -1,4 +1,5 @@
 // Reads keyboard, mouse and gamepad into one simple state object.
+import { grid } from './res.js';
 import { down, hit, hitCode } from './keys.js';
 import type Phaser from 'phaser';
 import type { GameScene } from './game.js';
@@ -99,7 +100,7 @@ export class Input {
       p.__press = p.downTime;
       let hitBtn = false;
       for (const b of this.buttons) {
-        if (Math.hypot(p.downX - b.x, p.downY - b.y) > b.r + 8) continue;
+        if (Math.hypot(grid(p.downX) - b.x, grid(p.downY) - b.y) > b.r + 8) continue;
         hitBtn = true;
         if (b.id === 'roll') this.roll = true;
         if (b.id === 'use') this.use = true;
@@ -109,16 +110,16 @@ export class Input {
         if (b.id === 'gadget') this.gadget = true;
         if (b.id === 'swapG') this.swapG = true;
       }
-      if (hitBtn || p.downY < 70) continue;
-      if (p.downX < 430) {
+      if (hitBtn || grid(p.downY) < 70) continue;
+      if (grid(p.downX) < 430) {
         if (!this.tMove) this.tMove = p;
       } else if (!this.tAim) this.tAim = p;
     }
     let mx = 0,
       my = 0;
     if (this.tMove) {
-      mx = (this.tMove.x - this.tMove.downX) / 46;
-      my = (this.tMove.y - this.tMove.downY) / 46;
+      mx = grid(this.tMove.x - this.tMove.downX) / 46;
+      my = grid(this.tMove.y - this.tMove.downY) / 46;
       const l = Math.hypot(mx, my);
       if (l < 0.18) {
         mx = 0;
@@ -130,8 +131,8 @@ export class Input {
     }
     this.fire = false;
     if (this.tAim) {
-      const ax = this.tAim.x - this.tAim.downX,
-        ay = this.tAim.y - this.tAim.downY;
+      const ax = grid(this.tAim.x - this.tAim.downX),
+        ay = grid(this.tAim.y - this.tAim.downY);
       if (Math.hypot(ax, ay) > 12) {
         this.aimAngle = Math.atan2(ay, ax);
         this.fire = true;

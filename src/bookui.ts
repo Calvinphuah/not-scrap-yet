@@ -21,6 +21,7 @@ import { hit, hitCode, keyName } from './keys.js';
 import { sfx } from './audio.js';
 import { logoTexture, panel, ptext } from './ptext.js';
 import type { PTextOptions } from './ptext.js';
+import { grid } from './res.js';
 
 /** The test room uses the book as its pick list: everything is open, and choosing a thing gives it to you. */
 export interface BookTools {
@@ -47,7 +48,7 @@ interface Cell {
 }
 
 const INK = '#e9edf5',
-  DIM = '#8d97ad',
+  DIM = '#a9b5cb',
   GOLD = '#ffd76a',
   CYAN = '#7ef4ff';
 const TAB_NAME: Record<BookKind, string> = { guns: 'GUNS', items: 'ITEMS', combos: 'COMBOS', enemies: 'ENEMIES' };
@@ -297,7 +298,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void, tools?: BookT
       if (hitCode('ArrowUp')) to -= cols;
       if (hitCode('ArrowDown')) to += cols;
       // the pointer picks a cell only when it moves, so it does not fight the arrow keys
-      const p = scene.input.activePointer;
+      const p = { x: grid(scene.input.activePointer.x), y: grid(scene.input.activePointer.y) };
       if (p.x !== lastX || p.y !== lastY) {
         lastX = p.x;
         lastY = p.y;

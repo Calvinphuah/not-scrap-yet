@@ -43,6 +43,7 @@ import {
 import { ptext, panel, logoTexture } from './ptext.js';
 import { playEscape } from './escape.js';
 import type { PText, PTextOptions } from './ptext.js';
+import { fitCamera, grid } from './res.js';
 import type { Action } from './keys.js';
 import type { Room, RoomType, SlotResult } from './types.js';
 import type { GameScene } from './game.js';
@@ -115,7 +116,7 @@ interface HudCache {
 }
 
 const INK = '#e9edf5',
-  DIM = '#8d97ad',
+  DIM = '#a9b5cb',
   COPPER = '#f5b680',
   GOLD = '#ffd76a',
   DARK = '#0b0e16';
@@ -309,11 +310,16 @@ export class UIScene extends Phaser.Scene {
   }
 
   // small text (px 2) or headline text (px 4); `big` picks the bold digit font
+  pointer() {
+    const p = this.input.activePointer;
+    return { x: grid(p.x), y: grid(p.y) };
+  }
   txt(x: number, y: number, s: string, o: PTextOptions = {}) {
     return ptext(this, x, y, s, o);
   }
 
   create() {
+    fitCamera(this);
     const W = VIEW_W,
       H = VIEW_H;
     this.add.image(0, 0, 'vignette').setOrigin(0).setScale(2);
@@ -452,7 +458,8 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(1, 1)
       .setDepth(500);
 
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+      const p = { x: grid(ptr.x), y: grid(ptr.y), wasTouch: ptr.wasTouch };
       initAudio();
       if (this.book) {
         this.book.click(p.x, p.y);
@@ -1237,7 +1244,7 @@ export class UIScene extends Phaser.Scene {
     this.mapBase = this.mapMsg.str;
   }
   hoverMap() {
-    const p = this.input.activePointer,
+    const p = this.pointer(),
       cell = this.mapCells.find((o) => p.x >= o.x && p.x < o.x + o.w && p.y >= o.y && p.y < o.y + o.h);
     if (cell === this.mapSel) return;
     this.mapSel = cell;
@@ -1623,7 +1630,7 @@ export class UIScene extends Phaser.Scene {
       this.openBook(true);
     }
     if (this.paused && !this.setOn && !this.book) {
-      const p = this.input.activePointer,
+      const p = this.pointer(),
         sl = this.invSlots.find((o) => p.x >= o.x && p.x < o.x + o.w && p.y >= o.y && p.y < o.y + o.h);
       if (sl) this.showDetail(sl);
     }
@@ -1690,8 +1697,8 @@ export class UIScene extends Phaser.Scene {
       }
       btn(this.pauseBtn.x, this.pauseBtn.y, this.pauseBtn.r, 0xe9edf5, true);
       const stick = (p: Phaser.Input.Pointer | null, dx: number, dy: number, col: number) => {
-        const bx = p ? p.downX : dx,
-          by = p ? p.downY : dy;
+        const bx = p ? grid(p.downX) : dx,
+          by = p ? grid(p.downY) : dy;
         panel(tg, even(bx - 46), even(by - 46), 92, 92, {
           alpha: 0.12,
           border: col,
@@ -1701,8 +1708,8 @@ export class UIScene extends Phaser.Scene {
         let ox = 0,
           oy = 0;
         if (p) {
-          ox = p.x - bx;
-          oy = p.y - by;
+          ox = grid(p.x) - bx;
+          oy = grid(p.y) - by;
           const l = Math.hypot(ox, oy);
           if (l > 46) {
             ox *= 46 / l;
@@ -1819,6 +1826,8 @@ export class UIScene extends Phaser.Scene {
         ph = 78;
       this.gunIcon.setFrame('gun_' + gun.id);
       this.gunName.setText(def.name + (gun.lvl ? ' +' + gun.lvl : '')).setColor(R.css);
+      // a long name starts further left, so it stays inside the box
+      this.gunName.x = Math.min(VIEW_W - 138, VIEW_W - 20 - this.gunName.width);
       // reloading, or an empty clip waiting for a click
       const empty = gun.clip <= 0 && gun.ammo > 0 && !gun.out,
         rel = pl.reloadT > 0 || empty;

@@ -60,7 +60,7 @@ export function playEscape(scene: Phaser.Scene, opts: EscapeOptions): () => void
   })
     .setOrigin(0.5)
     .setAlpha(0);
-  const skip = ptext(scene, W - 16, H - 14, 'Click to skip', { color: '#8d97ad' })
+  const skip = ptext(scene, W - 16, H - 14, 'Click to skip', { color: '#b9c5d9' })
     .setOrigin(1, 1)
     .setAlpha(0.7);
   c.add([sky, far, factory, lights, ground, ...others, ...pets, bot, logo, free, skip]);

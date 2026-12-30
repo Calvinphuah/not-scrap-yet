@@ -7,6 +7,7 @@ import { loadRun, setSandbox } from './save.js';
 import { bookLine, openBook } from './bookui.js';
 import type { BookView } from './bookui.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
+import { fitCamera, grid } from './res.js';
 import { onAnyKey, moveName, keyName, isKey } from './keys.js';
 
 export class BootScene extends Phaser.Scene {
@@ -33,6 +34,7 @@ export class TitleScene extends Phaser.Scene {
   create() {
     const W = VIEW_W,
       H = VIEW_H;
+    fitCamera(this);
     this.input.setDefaultCursor('default');
     this.cameras.main.setBackgroundColor('#0a0d14');
 
@@ -103,7 +105,7 @@ export class TitleScene extends Phaser.Scene {
     ptext(this, W / 2, 470, 'Climb five levels.  Beat each boss to power its lift.  Reach the front gate.', {
       color: '#7ef4ff',
     }).setOrigin(0.5);
-    ptext(this, W - 12, H - 12, 'v1.0', { color: '#5a6680' }).setOrigin(1, 1);
+    ptext(this, W - 12, H - 12, 'v1.0', { color: '#8492ab' }).setOrigin(1, 1);
 
     // a run left unfinished (a refresh, a closed tab) picks up at the start of its level
     setSandbox(false);
@@ -139,7 +141,7 @@ export class TitleScene extends Phaser.Scene {
         (best ? '      Best: level ' + best : '') +
         (unit ? '   ·   Units built: ' + unit : '') +
         (won ? '   ·   The Spark is free' : ''),
-      { color: '#8d97ad' },
+      { color: '#b9c5d9' },
     ).setOrigin(0.5);
 
     let going = false;
@@ -168,7 +170,8 @@ export class TitleScene extends Phaser.Scene {
     const bookT = ptext(this, 12, H - 12, bookLine(), { color: '#7ef4ff' }).setOrigin(0, 1);
     // the test room: every gun, item and enemy, and nothing is kept
     const testT = ptext(this, bookT.width + 40, H - 12, 'T:  TEST ROOM', { color: '#8cf08a' }).setOrigin(0, 1);
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+      const p = { x: grid(ptr.x), y: grid(ptr.y) };
       if (this.book) this.book.click(p.x, p.y);
       else if (p.y > H - 34 && p.x >= testT.x - 12 && p.x < testT.x + testT.width + 12) go(true);
       else if (p.x < bookT.width + 24 && p.y > H - 34) openIt();
