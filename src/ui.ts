@@ -1021,7 +1021,11 @@ export class UIScene extends Phaser.Scene {
         .setScale(GUNS[id] ? 3 : 4);
       this.dName.setText(def.name).setColor(R.css).setPosition(702, 118);
       this.dRar
-        .setText(R.name + (GUNS[id] ? ' gun' : def.use ? ' gadget   [' + keyName('gadget') + ']' : ' item'))
+        .setText(
+          (ITEMS[id] && ITEMS[id].curse ? 'Cursed ' + R.name.toLowerCase() : R.name) +
+            (GUNS[id] ? ' gun' : def.use ? ' gadget   [' + keyName('gadget') + ']' : ' item'),
+        )
+        .setColor(ITEMS[id] && ITEMS[id].curse ? '#e07aff' : DIM)
         .setPosition(702, 140);
       // the family it belongs to: three from one family transform you
       const fam = formOf(id),

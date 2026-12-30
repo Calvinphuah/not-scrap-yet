@@ -81,6 +81,8 @@ export interface ItemDef {
   use?: boolean;
   cd?: number;
   pet?: boolean;
+  /** a strong item with a catch */
+  curse?: boolean;
 }
 
 export interface ComboDef {

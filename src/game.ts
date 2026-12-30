@@ -2195,7 +2195,7 @@ export class GameScene extends Phaser.Scene {
       (this.player.combos.has('gentlebot') ? 1 : 0) +
       (this.player.forms.has('highroller') ? 1 : 0) +
       (this.is('payday') ? 1 : 0);
-    if (e.def.boss) n *= 2;
+    if (e.def.boss || this.player.items.includes('dirtymoney')) n *= 2;
     // money is meant to be tight: about a third less than before
     n = Math.floor(n * 0.65 + Math.random());
     while (n > 0) {
@@ -2203,6 +2203,14 @@ export class GameScene extends Phaser.Scene {
       this.spawnPickup('scrap', x, e.y, v);
       n -= v;
     }
+    // Short Fuse: every enemy goes off like a small barrel. It does not care who is standing next to it.
+    if (this.player.items.includes('shortfuse') && !e.def.boss && e.type !== 'pylon')
+      this.time.delayedCall(140, () => {
+        if (this.over) return;
+        this.explode(x, y, 30, 14 * this.player.dmgMul, true, null);
+        const pl = this.player;
+        if (pl.vulnerable() && Math.hypot(pl.x - x, pl.y - 6 - y) < 24) this.hurtPlayer(1, x, y);
+      });
     const q = Math.random();
     if (e.elite) {
       this.spawnPickup(q < 0.25 ? 'key' : q < 0.65 ? 'heart' : 'emp', x, e.y);
@@ -2472,7 +2480,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (free) pl.invT = 1.15;
     else {
-      pl.damage(n);
+      pl.damage(pl.items.includes('glass') ? n * 2 : n); // Glass Barrel
       dareHit(this);
     }
     if (pl.items.includes('thorns')) {
@@ -3361,7 +3369,8 @@ export class GameScene extends Phaser.Scene {
     const q = Math.random();
     if (q < 0.08) this.spawnPickup('key', spot.x, spot.y);
     else if (q < 0.33) {
-      if (pl.hp < pl.maxHp) this.spawnPickup(pl.hp <= pl.maxHp - 3 ? 'heart' : 'half', spot.x, spot.y);
+      if (pl.hp < pl.maxHp && !pl.items.includes('dirtymoney'))
+        this.spawnPickup(pl.hp <= pl.maxHp - 3 ? 'heart' : 'half', spot.x, spot.y);
     } else if (q < 0.43 && pl.guns.length > 1) this.spawnPickup('ammo', spot.x, spot.y);
     else if (q < 0.49) this.spawnPickup('emp', spot.x, spot.y);
     if (r.type === 'bonus') this.spawnChest(spot.x, spot.y - 10, this.chestRoll('bonus'), true);

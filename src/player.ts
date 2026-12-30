@@ -88,7 +88,7 @@ const NO_BOUNCE: Record<string, number> = {
 const PERFECT = [0.42, 0.66]; // the sweet spot of a reload at normal speed, as a share of the bar
 const PERFECT_MIN_S = 0.28; // the sweet spot never lasts less than this many seconds
 /** items that add heart containers (in half hearts) */
-const HEART_ITEMS: Record<string, number> = { goldgear: 4, heartcell: 2 };
+const HEART_ITEMS: Record<string, number> = { goldgear: 4, heartcell: 2, plating: 4 };
 export { PERFECT };
 
 export class Player {
@@ -405,6 +405,7 @@ export class Player {
     let c = GUNS[id].clip;
     if (id === 'rivet' && this.combos.has('overdrive')) c = Math.round(c * 1.5);
     if (this.items.includes('extmag')) c = Math.max(c + 1, Math.round(c * 1.3));
+    if (this.items.includes('hairtrigger')) c = Math.max(1, Math.round((c * 2) / 3));
     return c;
   }
 
@@ -415,6 +416,7 @@ export class Player {
       (it('goldgear') ? 1.35 : 1) *
       (it('bigbore') ? 1.25 : 1) *
       (it('laststand') && this.hp <= 2 ? 1.5 : 1) *
+      (it('glass') ? 1.4 : 1) *
       (it('wallet') ? 1 + 0.04 * (this.walletN = Math.min(6, Math.floor(this.scrap / 20))) : 1) *
       (this.forms.has('packleader') ? 1.2 : 1);
     // bullet upgrades
@@ -439,11 +441,13 @@ export class Player {
     const rush = this.rushT > 0;
     this.fireMul =
       (it('overclock') ? 1.2 : 1) *
+      (it('hairtrigger') ? 1.3 : 1) *
       (it('goldgear') ? 1.35 : 1) *
       (rush ? 1.3 : 1) *
       (it('espresso') ? 1.12 : 1) *
       (this.combos.has('doubleshot') ? 1.15 : 1);
-    this.speed = 112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1) * (it('espresso') ? 1.12 : 1);
+    this.speed =
+      112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1) * (it('espresso') ? 1.12 : 1) * (it('plating') ? 0.88 : 1);
     this.cleats = it('cleats');
     this.echo = it('echo');
     this.opening = it('firstshot');
