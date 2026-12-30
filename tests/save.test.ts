@@ -30,6 +30,7 @@ function sample(): { floor: number; carry: Record<string, unknown> } {
         bossOrder: ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7'],
         shopSeen: ['scatter', 'boosters'],
         met: ['clamp'],
+        said: ['pit', 'low'],
         games: ['range', 'claw'],
       },
     }),
@@ -63,6 +64,7 @@ describe('saved runs', () => {
     expect(run!.carry.gadget2).toEqual({ id: 'blink', cd: 3, max: 8 });
     expect(run!.carry.games).toEqual(['range', 'claw']);
     expect(run!.carry.met).toEqual(['clamp']);
+    expect(run!.carry.said).toEqual(['pit', 'low']);
   });
 
   it('never hands endless ammo to a gun that should run dry', () => {
@@ -87,6 +89,7 @@ describe('saved runs', () => {
     ['a current gun that is out of range', (s) => (s.carry.cur = 7)],
     ['missing stats', (s) => delete s.carry.stats],
     ['a visitor that does not exist', (s) => (s.carry.met = ['nobody'])],
+    ['a Spark line that does not exist', (s) => (s.carry.said = ['nothing'])],
   ];
   for (const [name, edit] of bad)
     it('rejects ' + name, () => {

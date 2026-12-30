@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 // Boot (draws the art, waits for the pixel font) and the title screen.
 import { VIEW_W, VIEW_H } from './data.js';
 import { buildArt } from './art.js';
-import { initAudio, sfx } from './audio.js';
+import { initAudio, sfx, setSong, setIntensity } from './audio.js';
 import { loadRun, setSandbox } from './save.js';
 import { bookLine, openBook } from './bookui.js';
 import { HUSK_TINTS } from './throne.js';
@@ -33,6 +33,8 @@ export class TitleScene extends Phaser.Scene {
     super('Title');
   }
   create() {
+    setSong('title');
+    setIntensity(0);
     const W = VIEW_W,
       H = VIEW_H;
     fitCamera(this);

@@ -521,6 +521,8 @@ export type RunCarry = PlayerCarry & {
   shopSeen?: string[];
   /** the characters that have already shown up this run */
   met?: string[];
+  /** the Spark's lines already heard this run */
+  said?: string[];
   /** the game rooms that have already shown up this run, oldest first */
   games?: string[];
 };

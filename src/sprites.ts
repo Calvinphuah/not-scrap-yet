@@ -91,7 +91,14 @@ const BOT_LEGS = {
   stepA: ['..ddd...DD...', '.......ddd...'],
   stepB: ['...DD....ddd.', '..ddd........'],
 };
-export const BOT = { body: BOT_BODY, blink: BOT_BLINK, legs: BOT_LEGS, w: 13, h: 17 };
+// other faces: a glance over the shoulder, a wince when hit, and happy eyes when a room is won
+const BOT_FACES: Record<string, Record<number, string>> = {
+  blink: BOT_BLINK,
+  look: { 6: '.cCKaaKaaKKe.', 7: '.cCKaAKaAKKe.' },
+  hurt: { 6: '.cCKKKKKKKKe.', 7: '.cCKKrrKrrKe.' },
+  happy: { 6: '.cCKKaaKaaKe.', 7: '.cCKKKKKKKKe.' },
+};
+export const BOT = { body: BOT_BODY, faces: BOT_FACES, legs: BOT_LEGS, w: 13, h: 17 };
 
 // rolled into a ball: a shaded shell plus markings that turn a quarter each frame
 export const ROLL_SHELL = [

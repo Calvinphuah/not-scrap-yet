@@ -1746,19 +1746,28 @@ export function buildArt(scene: Phaser.Scene) {
   const s = new Sheet(scene, 'atlas', 512);
 
   // player: idle (2), blink, walk (4), roll (4)
-  const botFrame = (name: string, legs: keyof typeof BOT.legs, bob: number, blink?: boolean) =>
+  const botFrame = (name: string, legs: keyof typeof BOT.legs, bob: number, face?: string) =>
     s.add(name, BOT.w, BOT.h, (g) => {
-      const body = blink ? BOT.body.map((row, i) => BOT.blink[i] || row) : BOT.body;
+      const body = face ? BOT.body.map((row, i) => BOT.faces[face][i] || row) : BOT.body;
       pm(g, BOT.legs[legs], 0, BOT.h - BOT.legs[legs].length);
       pm(g, body, 0, bob);
     });
   botFrame('bot_i0', 'stand', 0);
   botFrame('bot_i1', 'squat', 1);
-  botFrame('bot_blink', 'stand', 0, true);
+  botFrame('bot_blink', 'stand', 0, 'blink');
+  botFrame('bot_look', 'stand', 0, 'look');
   botFrame('bot0', 'squat', 1);
   botFrame('bot1', 'stepA', 0);
   botFrame('bot2', 'squat', 1);
   botFrame('bot3', 'stepB', 0);
+  // the wince and the happy eyes also work while walking
+  for (const face of ['hurt', 'happy']) {
+    botFrame('bot_' + face, 'stand', 0, face);
+    botFrame('bot0_' + face, 'squat', 1, face);
+    botFrame('bot1_' + face, 'stepA', 0, face);
+    botFrame('bot2_' + face, 'squat', 1, face);
+    botFrame('bot3_' + face, 'stepB', 0, face);
+  }
   // the scrapped units of the Scrapyard are the same model as you, only dull: slumped with dark eyes,
   // then with their eyes lit, then on their feet with both arms in the air
   const DULL: Remap = { w: 'C', c: 'C', C: 'e', e: 'E', y: 's', o: 'O', p: 'O', a: 'D', A: 'D' };

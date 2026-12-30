@@ -7,7 +7,7 @@ import { VIEW_W, VIEW_H } from './data.js';
 import { BootScene, TitleScene } from './scenes.js';
 import { GameScene } from './game.js';
 import { UIScene } from './ui.js';
-import { initAudio } from './audio.js';
+import { initAudio, setSong, setIntensity, audioPeak, SONG_IDS } from './audio.js';
 import { endFrame, onAnyKey } from './keys.js';
 import { RES, watchRes } from './res.js';
 
@@ -27,7 +27,10 @@ const game = new Phaser.Game({
   scene: [BootScene, TitleScene, GameScene, UIScene],
 });
 // test hook: only with ?debug in the address, so the game object is not left on the page for everyone
-if (window.__debug) window.__game = game;
+if (window.__debug) {
+  window.__game = game;
+  (window as unknown as Record<string, unknown>).__audio = { setSong, setIntensity, audioPeak, SONG_IDS };
+}
 
 // Browsers only allow sound after a real click, tap or key press.
 for (const ev of ['pointerup', 'touchend', 'click']) window.addEventListener(ev, initAudio, { passive: true });

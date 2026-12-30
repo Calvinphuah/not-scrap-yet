@@ -31,7 +31,7 @@ import { Bullets } from './bullets.js';
 import { Input } from './input.js';
 import { Player } from './player.js';
 import { spawnEnemy, updateEnemy, makeChampion, ENEMY_TINT } from './enemies.js';
-import { sfx, setIntensity } from './audio.js';
+import { sfx, setIntensity, setSong } from './audio.js';
 import { ptext } from './ptext.js';
 import { endMech, updateCopies, updateMice } from './gadgets.js';
 import type { Copy, Mouse } from './gadgets.js';
@@ -199,6 +199,10 @@ export class GameScene extends Phaser.Scene {
   liftReady!: boolean;
   /** you had already escaped before this run: the lift at the front gate can also go back down */
   wonBefore = false;
+  /** the Spark's lines heard this run, and when it last spoke */
+  said: string[] = [];
+  sparkAt = -1e9;
+  idleT = 0;
   /** bricks left in the hidden room's doorway, the room that doorway is in, and where the bricks stand */
   cracks = 0;
   crackRoom = -1;
@@ -291,6 +295,9 @@ export class GameScene extends Phaser.Scene {
     this.bossOrder = (this.carry && this.carry.bossOrder) || newBossOrder();
     this.shopSeen = (this.carry && this.carry.shopSeen) || [];
     this.met = (this.carry && this.carry.met) || [];
+    this.said = ((this.carry && this.carry.said) || []).slice();
+    this.sparkAt = -1e9;
+    this.idleT = 0;
     this.visitorNow = null;
     this.games = (this.carry && this.carry.games) || [];
     this.gameNow = null;
@@ -302,6 +309,11 @@ export class GameScene extends Phaser.Scene {
     this.rng = mulberry32((Math.random() * 2 ** 31) | 0);
     this.level = generateFloor(this.rng, this.floor);
     this.theme = THEMES[(this.floor - 1) % THEMES.length];
+    // every level has its own tune, and the last two bosses share one
+    setSong(
+      ['floor', 'lava', 'belts', 'ice', 'core', 'yard'][(this.floor - 1) % 6],
+      this.floor >= STORY.goal ? 'final' : 'boss',
+    );
     this.W = this.level.W;
     this.H = this.level.H;
     this.grid = this.level.grid;
@@ -1144,6 +1156,13 @@ export class GameScene extends Phaser.Scene {
     const u = this.scene.get('UI') as UIScene;
     return u && u.ready && u.g === this ? u : null;
   }
+  /** The Spark says one short line about what you just did. Each line once a run, and never two close together. */
+  spark(key: string, delay = 0) {
+    if (this.creative || this.over || this.said.includes(key) || this.time.now - this.sparkAt < 25000) return;
+    this.said.push(key);
+    this.sparkAt = this.time.now;
+    this.time.delayedCall(delay, () => !this.over && this.toast('The Spark: ' + STORY.react[key], '#ffd866'));
+  }
   toast(msg: string, color?: string) {
     const u = this.ui;
     if (u) u.toast(msg, color);
@@ -1449,6 +1468,7 @@ export class GameScene extends Phaser.Scene {
     if (pl.fallT > 0) return;
     // first the drop: you slide to the middle of the hole, shrink and spin. The cost comes when you land.
     pl.fallT = 0.55;
+    this.spark('pit', 1500);
     pl.fallX = (Math.floor(pl.x / TILE) + 0.5) * TILE;
     pl.fallY = (Math.floor((pl.y - 3) / TILE) + 0.5) * TILE + 5;
     pl.vx = pl.vy = 0;
@@ -2249,6 +2269,7 @@ export class GameScene extends Phaser.Scene {
       for (const t of ['key', 'heart', 'emp']) this.spawnPickup(t, x, e.y);
       for (let i = 0; i < 4; i++) this.spawnPickup('scrap', x, e.y, 3);
       fx.text(x, y - 18, 'CHAMPION DOWN', '#ff7aa8', 12, 20, 1200);
+      this.spark('champ', 1600);
       fx.ring(x, y, 7, 0xff4d8d, 500);
       fx.shake(220, 0.008);
       sfx('jackpot');
@@ -2495,6 +2516,7 @@ export class GameScene extends Phaser.Scene {
         t.off = true;
         sfx('open');
         this.toast('Beams off', '#ff9a3c');
+        this.spark('vault', 2600);
       }
       return;
     }
@@ -2590,6 +2612,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     sfx('hurt');
+    if (pl.hp > 0 && pl.hp <= 2 && pl.maxHp >= 6) this.spark('low', 900);
     this.fx.shake(220, 0.012);
     this.hitstop = 45;
     this.fx.sparks(pl.x, pl.y - 7, 0xff4d8d, 10);
@@ -3002,6 +3025,7 @@ export class GameScene extends Phaser.Scene {
     carry.bossOrder = this.bossOrder;
     carry.shopSeen = this.shopSeen;
     carry.met = this.visitorNow ? this.met.concat(this.visitorNow) : this.met;
+    carry.said = this.said;
     carry.games = this.gameNow ? this.games.concat(this.gameNow) : this.games;
     return carry;
   }
@@ -3154,6 +3178,7 @@ export class GameScene extends Phaser.Scene {
       case 'scrap':
         pl.scrap += p.val + (pl.combos.has('savings') ? 1 : 0);
         sfx('scrap');
+        if (pl.scrap >= 150) this.spark('rich', 600);
         return true;
       case 'half':
         if (pl.hp >= pl.maxHp) return false;
@@ -3230,7 +3255,8 @@ export class GameScene extends Phaser.Scene {
       }
       if (r.type === 'secret' && !r.greeted) {
         r.greeted = true;
-        this.toast('HIDDEN ROOM  ·  Somebody did not want this found', '#8cf08a');
+        this.toast('HIDDEN ROOM', '#8cf08a');
+        this.spark('hidden', 2200);
       }
       if (r.type === 'trap' && !r.greeted) {
         r.greeted = true;
@@ -3435,6 +3461,7 @@ export class GameScene extends Phaser.Scene {
     this.activeRoom = null;
     this.flowRoom = null;
     this.player.stats.rooms++;
+    this.player.happyT = 0.8;
     this.openGates(r);
     this.bullets.clearEnemy(this.player.x, this.player.y, 99999);
     setIntensity(0);
@@ -3456,6 +3483,7 @@ export class GameScene extends Phaser.Scene {
           sfx('legendary');
           this.banner('FLAWLESS', 'Not a scratch. +1 heart container.', '#9af0c8', 'h_full');
         });
+        this.spark('flawless', 7000);
       }
       if (this.floor > STORY.goal) this.spawnThrone(spot.x + 60, spot.y);
       else {
@@ -3786,6 +3814,8 @@ export class GameScene extends Phaser.Scene {
     const id = loot.id!,
       R = RARITY[itemRarity(id)];
     const def = GUNS[id] || ITEMS[id];
+    if (itemRarity(id) === 'legendary') this.spark('legend', 4600);
+    else if ((def as ItemDef).curse) this.spark('curse', 4600);
     this.banner(
       def.name,
       R.name.toUpperCase() +
@@ -4259,6 +4289,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (triple) {
       sfx(res.sym === 'skull' ? 'lose' : 'jackpot');
+      if (res.sym !== 'skull') this.spark('jackpot', 3200);
       this.fx.sparks(x, y - 20, 0xffd866, 30);
       this.fx.ring(x, y - 16, 5, 0xffd866, 500);
     } else sfx(res.sym === 'skull' ? 'lose' : 'win');
@@ -4586,6 +4617,12 @@ export class GameScene extends Phaser.Scene {
     this.laserG.clear();
     this.orbPhase += 3.1 * dt;
     if (this.trap) this.runTrap(dt);
+    // standing about in a quiet room for a long while
+    if (this.activeRoom || this.over || this.leaving || pl.vx || pl.vy) this.idleT = 0;
+    else if ((this.idleT += dt) > 30) {
+      this.idleT = -1e9;
+      this.spark('idle');
+    }
     // a little dust falls from the bricked-up doorway now and then: the only hint that it is one
     if (this.cracks > 0 && this.curRoom && this.curRoom.id === this.crackRoom && Math.random() < dt * 1.2) {
       const c = this.crackAt[Math.floor(Math.random() * this.crackAt.length)];

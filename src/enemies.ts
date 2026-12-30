@@ -1060,6 +1060,8 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
     : !boss && !e.def.fly && moving && !still
       ? Math.max(-0.14, Math.min(0.14, mvx / 260))
       : 0;
+  // a hit knocks them back on their heels for a moment
+  if (e.flash > 0 && !boss && !dancing) e.spr.rotation += (e.x < pl.x ? -1 : 1) * 0.2;
   if (!boss && !dancing && e.type !== 'ram' && e.type !== 'lancer') e.spr.setFlipX(e.face < 0);
   if (dancing && !e.def.boss) e.spr.setFlipX(Math.sin(e.t * 5.5) > 0);
   if (e.bub)

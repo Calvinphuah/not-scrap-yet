@@ -220,6 +220,8 @@ export class Player {
   safeX: number;
   safeT: number;
   invT: number;
+  /** happy eyes, and a hop, for this long */
+  happyT = 0;
   rollDY: number;
   rollDX: number;
   rollCdT: number;
@@ -1911,8 +1913,12 @@ export class Player {
       this.lastF = f;
       const now = sc.time.now;
       // standing: slow breathing, and a blink every few seconds
-      const idle = now % 3400 < 130 ? 'bot_blink' : now % 1100 < 550 ? 'bot_i0' : 'bot_i1';
-      this.spr.setFrame(moving ? 'bot' + f : idle).setFlipX(left);
+      // (and every so often, a glance over the shoulder)
+      const idle =
+        now % 3400 < 130 ? 'bot_blink' : now % 7300 < 650 ? 'bot_look' : now % 1100 < 550 ? 'bot_i0' : 'bot_i1';
+      // a wince for a moment after a hit, happy eyes after a room is won
+      const face = this.invT > 0.75 ? '_hurt' : this.happyT > 0 ? '_happy' : '';
+      this.spr.setFrame(face ? (moving ? 'bot' + f : 'bot') + face : moving ? 'bot' + f : idle).setFlipX(left);
       this.gunSpr.setVisible(true);
     }
     // snap to screen pixels (half a world pixel), the same grid the camera uses, so nothing jitters
@@ -1935,7 +1941,10 @@ export class Player {
         sc.fx.embers(sx + (Math.random() < 0.5 ? -3 : 3), sy - 1, Math.random() < 0.4 ? 0xffe08a : 0xff9a3c, 1);
       }
     } else if (this.jet) this.jet.setVisible(false);
-    this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9 - hov));
+    // a little hop of joy when a room is won
+    if (this.happyT > 0) this.happyT -= dt;
+    const joy = this.happyT > 0.45 && !rollF ? Math.round(Math.sin(((0.8 - this.happyT) / 0.35) * Math.PI) * 4) : 0;
+    this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9 - hov - joy));
     this.spr.setDepth(this.y);
     // a transformation colours the whole robot (the newest one wins)
     let form: string | null = null;
@@ -1949,7 +1958,7 @@ export class Player {
       this.hatSpr
         .setVisible(hat && !rollF)
         // down on the head, over the antenna, and it dips with the robot's step (it used to hang above the head)
-        .setPosition(this.spr.x, this.spr.y - 4 + (/^bot(_i1|0|2)$/.test(this.spr.frame.name) ? 1 : 0))
+        .setPosition(this.spr.x, this.spr.y - 4 + (/^bot(_i1|[02](_[a-z]+)?)$/.test(this.spr.frame.name) ? 1 : 0))
         .setDepth(this.y + 0.2)
         .setAlpha(this.spr.alpha);
     // Turtle Shell: it sits on your back, so you can see which side is safe. Faint while it recovers.

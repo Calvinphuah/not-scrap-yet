@@ -59,7 +59,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 
 - **TypeScript** in strict mode, with shared types for the data tables, the level and everything that moves.
 - **Phaser 3** for rendering and scenes, bundled with **Vite**.
-- **No image or sound files**: every sprite is drawn in code onto one texture atlas at start-up, and every sound is made with the Web Audio API.
+- **No image or sound files**: every sprite is drawn in code onto one texture atlas at start-up, and every sound is made with the Web Audio API. That includes the music: each level has its own tune, and so do the boss fights.
 - **No third-party requests**: the engine and the fonts ship with the site.
 - **Safety**: `public/_headers` sets a content security policy for Cloudflare Pages that allows only the site's own files, with no inline scripts. Saved settings stay in the browser's local storage.
 - **Checks**: ESLint, Prettier, unit tests (Vitest) for the data tables and the level generator, and a GitHub Actions workflow that runs all of them plus the build.

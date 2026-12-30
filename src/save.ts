@@ -105,10 +105,22 @@ export function checkRun(v: unknown): SavedRun | null {
     bossOrder = ids(c.bossOrder, ENEMIES, 20),
     shopSeen = ids(c.shopSeen ?? [], { ...GUNS, ...ITEMS }, 400),
     met = ids(c.met ?? [], VISITOR_WEIGHT, 20),
+    said = ids(c.said ?? [], STORY.react, 40),
     games = ids(c.games ?? [], GAMES, 20),
     st = stats(c.stats),
     gadget2 = spare(c.gadget2);
-  if (!items || !combos || !claimed || !bossOrder || !shopSeen || !met || !games || !st || gadget2 === undefined)
+  if (
+    !items ||
+    !combos ||
+    !claimed ||
+    !bossOrder ||
+    !shopSeen ||
+    !met ||
+    !said ||
+    !games ||
+    !st ||
+    gadget2 === undefined
+  )
     return null;
   if (items.some((id) => ITEMS[id].use)) return null; // gadgets live in the gadget slots, not the item list
 
@@ -141,6 +153,7 @@ export function checkRun(v: unknown): SavedRun | null {
       bossOrder,
       shopSeen,
       met,
+      said,
       games,
     },
   };

@@ -10,6 +10,13 @@ let muted = false,
   nextTime = 0,
   intensity = 0;
 const last: Record<string, number> = {};
+/** the pitch of the sound being played now: shots are bent a little, each one differently */
+let bend = 1;
+const BENT = new Set(
+  'shoot smg shotgun rail revolver thump disc frost zap orb coin bubble nail pulse crank lob hive glove bolt hookshot ding dozer confetti rico eshoot hit'.split(
+    ' ',
+  ),
+);
 
 export function initAudio() {
   if (ctx) {
@@ -97,6 +104,10 @@ function tone(
     o = ctx!.createOscillator(),
     g = ctx!.createGain();
   o.type = type;
+  if (dest === master) {
+    f0 *= bend;
+    f1 *= bend;
+  }
   o.frequency.setValueAtTime(f0, t);
   if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(vol, t);
@@ -136,6 +147,55 @@ function noise(
 }
 
 const SFX: Record<string, () => void> = {
+  // --- guns that used to share a sound ---
+  nail() {
+    tone('square', 900, 500, 0.03, 0.07);
+    noise(0.025, 0.07, 3200, 2, 'bandpass');
+  },
+  pulse() {
+    tone('sine', 700, 1150, 0.07, 0.14);
+    tone('triangle', 350, 575, 0.07, 0.06);
+  },
+  crank() {
+    tone('square', 300, 230, 0.04, 0.09);
+    noise(0.03, 0.05, 1200, 1, 'bandpass');
+  },
+  lob() {
+    tone('sine', 260, 120, 0.12, 0.3);
+    noise(0.05, 0.08, 700);
+  },
+  hive() {
+    tone('sawtooth', 190, 235, 0.12, 0.07);
+    tone('sawtooth', 197, 228, 0.12, 0.05);
+  },
+  glove() {
+    tone('sine', 180, 430, 0.1, 0.22);
+    tone('sine', 430, 200, 0.12, 0.12, 0.08);
+  },
+  bolt() {
+    tone('triangle', 420, 140, 0.1, 0.2);
+    noise(0.05, 0.1, 2400, 1.5, 'bandpass');
+  },
+  hookshot() {
+    tone('square', 300, 720, 0.08, 0.08);
+    noise(0.07, 0.06, 2800, 3, 'bandpass', 0, 1400);
+  },
+  ding() {
+    tone('sine', 1320, 1320, 0.14, 0.13);
+    tone('sine', 1980, 1980, 0.08, 0.05);
+  },
+  dozer() {
+    noise(0.25, 0.4, 900, 0.7, 'lowpass', 0, 160);
+    tone('square', 110, 45, 0.18, 0.2);
+  },
+  confetti() {
+    noise(0.08, 0.22, 2600, 0.8, 'highpass');
+    tone('triangle', 880, 1320, 0.06, 0.08);
+  },
+  rico() {
+    tone('triangle', 620, 260, 0.07, 0.16);
+    tone('sine', 1500, 900, 0.05, 0.05, 0.02);
+  },
   shoot() {
     tone('triangle', 560, 200, 0.08, 0.17);
     noise(0.04, 0.06, 1800, 1, 'bandpass');
@@ -435,16 +495,209 @@ export function sfx(name: string) {
   const now = performance.now();
   if (now - (last[name] || 0) < (GAP[name] || 20)) return;
   last[name] = now;
+  bend = BENT.has(name) ? 0.93 + Math.random() * 0.14 : 1;
   try {
     SFX[name]();
   } catch (e) {
     /* ignore */
   }
+  bend = 1;
 }
 
-// ---------- music: a slow, dark 16-step loop ----------
-const BASS = [55, 0, 55, 0, 55, 0, 65.4, 0, 43.65, 0, 43.65, 0, 49, 0, 49, 55];
-const ARP = [220, 0, 0, 261.6, 0, 0, 329.6, 0, 0, 293.7, 0, 220, 0, 0, 196, 0];
+// ---------- music ----------
+// Every level has its own loop: a bass line over four chords, a lead that takes turns between two phrases, and a
+// soft pad. A fight adds drums. Bosses have their own, faster tunes. Each song is only a few rows of notes.
+type Notes = (number | null)[];
+interface Song {
+  /** the bass note of the key, in Hz, and the length of a 16th note, in seconds */
+  root: number;
+  step: number;
+  /** the chord of each bar, in semitones from the key, and whether it is minor (m), major (M) or open (o) */
+  prog: number[];
+  q: string;
+  /** 16 steps each, in semitones. The lead is this many times higher than the bass. */
+  bass: Notes;
+  lead: Notes[];
+  up: number;
+  bw: OscillatorType;
+  lw: OscillatorType;
+  pad: number;
+  echo?: boolean;
+}
+const _ = null;
+const SONGS: Record<string, Song> = {
+  // the title screen: slow and open
+  title: {
+    root: 55,
+    step: 0.17,
+    prog: [0, -4, 3, -2],
+    q: 'mMMM',
+    bass: [0, _, _, _, _, _, _, _, 7, _, _, _, _, _, _, _],
+    lead: [
+      [0, _, _, _, 7, _, _, _, 12, _, _, _, 7, _, _, _],
+      [3, _, _, _, 7, _, _, _, 10, _, _, _, 7, _, 5, _],
+    ],
+    up: 4,
+    bw: 'triangle',
+    lw: 'triangle',
+    pad: 0.07,
+  },
+  // level 1, the Sorting Floor: the old loop
+  floor: {
+    root: 55,
+    step: 0.15,
+    prog: [0, 0, 0, -2],
+    q: 'mmmM',
+    bass: [0, _, 0, _, 0, _, 3, _, -4, _, -4, _, -2, _, -2, 0],
+    lead: [
+      [0, _, _, 3, _, _, 7, _, _, 5, _, 0, _, _, -2, _],
+      [7, _, _, 5, _, _, 3, _, _, 0, _, 3, _, _, -2, _],
+    ],
+    up: 4,
+    bw: 'triangle',
+    lw: 'triangle',
+    pad: 0.04,
+  },
+  // level 2, the Furnace: low and heavy
+  lava: {
+    root: 73.42,
+    step: 0.16,
+    prog: [0, 0, -2, -4],
+    q: 'mmMM',
+    bass: [0, _, _, 0, _, _, 0, _, 0, _, _, 3, _, _, 5, _],
+    lead: [
+      [0, _, _, _, 3, _, _, _, 5, _, _, _, 3, _, _, _],
+      [7, _, _, 5, _, _, 3, _, 5, _, _, _, 0, _, _, _],
+    ],
+    up: 2,
+    bw: 'sawtooth',
+    lw: 'square',
+    pad: 0.05,
+  },
+  // level 3, the Assembly Line: a machine that never misses a beat
+  belts: {
+    root: 82.41,
+    step: 0.13,
+    prog: [0, 0, 3, -2],
+    q: 'mmMM',
+    bass: [0, _, 0, 0, _, 0, 0, _, 0, _, 0, 0, _, 0, 7, _],
+    lead: [
+      [0, _, 7, _, 0, _, 7, _, 3, _, 7, _, 3, _, 10, _],
+      [12, _, 7, _, 10, _, 7, _, 5, _, 7, _, 3, _, 0, _],
+    ],
+    up: 4,
+    bw: 'square',
+    lw: 'triangle',
+    pad: 0.04,
+  },
+  // level 4, Cold Storage: thin, high and far apart
+  ice: {
+    root: 92.5,
+    step: 0.17,
+    prog: [0, -4, -2, 0],
+    q: 'mMMm',
+    bass: [0, _, _, _, _, _, _, _, 7, _, _, _, _, _, _, _],
+    lead: [
+      [7, _, _, 12, _, _, 15, _, _, 12, _, _, 10, _, _, _],
+      [19, _, _, 15, _, _, 12, _, _, 10, _, _, 7, _, _, _],
+    ],
+    up: 4,
+    bw: 'triangle',
+    lw: 'sine',
+    pad: 0.06,
+    echo: true,
+  },
+  // level 5, the Core: something is wrong with the scale
+  core: {
+    root: 65.41,
+    step: 0.14,
+    prog: [0, 0, 1, 0],
+    q: 'oooo',
+    bass: [0, _, 0, _, 1, _, 0, _, 0, _, 0, _, 6, _, 5, _],
+    lead: [
+      [12, _, _, 13, _, _, 12, _, _, 8, _, _, 7, _, _, _],
+      [15, _, _, 13, _, _, 12, _, 10, _, _, 8, _, _, 7, _],
+    ],
+    up: 2,
+    bw: 'sawtooth',
+    lw: 'square',
+    pad: 0.05,
+  },
+  // the Scrapyard, below the pit: slow, and a little warm
+  yard: {
+    root: 73.42,
+    step: 0.18,
+    prog: [0, -2, 3, 5],
+    q: 'mMMM',
+    bass: [0, _, _, _, 7, _, _, _, 0, _, _, _, 7, _, _, 5],
+    lead: [
+      [7, _, _, _, 10, _, _, 12, _, _, _, _, 10, _, 7, _],
+      [5, _, _, _, 7, _, _, 3, _, _, _, _, 0, _, _, _],
+    ],
+    up: 4,
+    bw: 'triangle',
+    lw: 'triangle',
+    pad: 0.06,
+  },
+  // a guard boss
+  boss: {
+    root: 55,
+    step: 0.115,
+    prog: [0, 0, -4, -2],
+    q: 'oooo',
+    bass: [0, 0, 12, 0, 0, 12, 0, 0, 0, 0, 12, 0, 3, 3, 5, 5],
+    lead: [
+      [12, _, 15, _, 12, _, 10, _, 12, _, 15, _, 17, _, 15, _],
+      [19, _, _, 17, _, _, 15, _, 17, _, _, 15, _, _, 12, _],
+    ],
+    up: 2,
+    bw: 'sawtooth',
+    lw: 'square',
+    pad: 0,
+  },
+  // the Warden and the Scrap King
+  final: {
+    root: 49,
+    step: 0.11,
+    prog: [0, 0, 3, -2],
+    q: 'oooo',
+    bass: [0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 1, 1, 0, 0],
+    lead: [
+      [12, _, _, _, 13, _, _, _, 15, _, _, 13, 12, _, _, _],
+      [7, 8, 7, _, 12, 13, 12, _, 15, 17, 15, _, 19, _, _, _],
+    ],
+    up: 4,
+    bw: 'sawtooth',
+    lw: 'square',
+    pad: 0,
+  },
+};
+let song = 'title',
+  bossSong = 'boss',
+  playing: Song | null = null;
+/** Pick the tune for this place, and the one its boss fight will use. */
+export function setSong(id: string, boss = 'boss') {
+  if (SONGS[id]) song = id;
+  if (SONGS[boss]) bossSong = boss;
+}
+export const SONG_IDS = Object.keys(SONGS);
+
+/** A note that swells and fades, for chords. */
+function swell(f: number, dur: number, vol: number, when: number) {
+  const t = ctx!.currentTime + when,
+    o = ctx!.createOscillator(),
+    g = ctx!.createGain();
+  o.type = 'sine';
+  o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + dur * 0.3);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  o.connect(g);
+  g.connect(musicGain!);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
 function startMusic() {
   if (musicTimer) return;
   nextTime = ctx!.currentTime + 0.1;
@@ -454,21 +707,59 @@ function startMusic() {
       return;
     }
     while (nextTime < ctx.currentTime + 0.25) {
+      const S = SONGS[intensity > 1 ? bossSong : song];
+      if (S !== playing) {
+        playing = S;
+        step = 0; // a new tune starts on its first beat
+      }
       const w = nextTime - ctx.currentTime,
         s = step % 16,
-        bar = Math.floor(step / 16) % 4;
-      const tr = bar === 3 ? 0.89 : 1;
-      if (BASS[s]) tone('triangle', BASS[s] * tr, BASS[s] * tr, 0.26, 0.5, w, musicGain);
-      if (ARP[s] && (bar % 2 === 1 || intensity > 0))
-        tone('triangle', ARP[s] * tr, ARP[s] * tr, 0.12, 0.1, w, musicGain);
+        bar = Math.floor(step / 16),
+        ci = bar % S.prog.length,
+        tr = S.prog[ci],
+        soft = S.bw === 'triangle' || S.bw === 'sine',
+        hz = (n: number, base: number) => base * Math.pow(2, n / 12);
+      const b = S.bass[s];
+      if (b !== null) tone(S.bw, hz(b + tr, S.root), hz(b + tr, S.root), S.step * 1.7, soft ? 0.5 : 0.3, w, musicGain);
+      // the lead rests for half of the time while it is quiet, and takes turns between its phrases
+      const n = S.lead[Math.floor(bar / 4) % S.lead.length][s];
+      if (n !== null && (intensity > 0 || bar % 4 >= 2)) {
+        const f = hz(n, S.root * S.up),
+          v = S.lw === 'square' ? 0.05 : 0.1;
+        tone(S.lw, f, f, S.step * 0.9, v, w, musicGain);
+        if (S.echo) tone(S.lw, f, f, S.step * 0.9, v * 0.35, w + S.step * 3, musicGain);
+      }
+      if (s === 0 && S.pad) {
+        const q = S.q[ci],
+          len = S.step * 16;
+        swell(hz(tr, S.root * 2), len, S.pad, w);
+        swell(hz(tr + 7, S.root * 2), len, S.pad * 0.8, w);
+        if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 2), len, S.pad * 0.8, w);
+      }
       if (s % 4 === 2) noise(0.03, 0.06, 4000, 1, 'highpass', w, 4000, musicGain);
       if (intensity > 0) {
         if (s % 2 === 1) noise(0.02, 0.04, 4500, 1, 'highpass', w, 4500, musicGain);
-        if (s % 8 === 0) tone('sine', 110, 40, 0.14, 0.7, w, musicGain);
+        if (s % (intensity > 1 ? 4 : 8) === 0) tone('sine', 110, 40, 0.14, 0.7, w, musicGain);
         if (s % 8 === 4) noise(0.09, 0.3, 1800, 1, 'bandpass', w, 1800, musicGain);
       }
-      nextTime += intensity > 1 ? 0.125 : 0.15;
+      nextTime += S.step;
       step++;
     }
   }, 60);
+}
+
+/** For tests: how loud the output is right now (0 to 1), and which tune is playing. */
+let meter: AnalyserNode | null = null;
+export function audioPeak() {
+  if (!ctx || !master) return -1;
+  if (!meter) {
+    meter = ctx.createAnalyser();
+    meter.fftSize = 2048;
+    master.connect(meter);
+  }
+  const d = new Float32Array(meter.fftSize);
+  meter.getFloatTimeDomainData(d);
+  let m = 0;
+  for (const v of d) m = Math.max(m, Math.abs(v));
+  return m;
 }
