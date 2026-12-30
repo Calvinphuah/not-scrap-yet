@@ -1914,7 +1914,7 @@ export class GameScene extends Phaser.Scene {
     }
     const q = Math.random();
     if (e.elite) {
-      this.spawnPickup(q < 0.4 ? 'key' : q < 0.75 ? 'heart' : 'emp', x, e.y);
+      this.spawnPickup(q < 0.25 ? 'key' : q < 0.65 ? 'heart' : 'emp', x, e.y);
       for (let i = 0; i < 2; i++) this.spawnPickup('scrap', x, e.y, 3);
       fx.text(x, y - 14, 'ELITE DOWN', '#ffd866');
       fx.ring(x, y, 4, 0xffc93c, 320);
@@ -1924,8 +1924,9 @@ export class GameScene extends Phaser.Scene {
       else if (q < 0.03) this.spawnPickup('half', x, e.y);
       else if (q < (this.player.items.includes('ammobelt') ? 0.062 : 0.036) && this.player.guns.length > 1)
         this.spawnPickup('ammo', x, e.y);
-      else if (q < 0.048) this.spawnPickup('key', x, e.y);
-      else if (q < 0.048 + (this.is('surge') ? 0.03 : 0.01)) this.spawnPickup('emp', x, e.y);
+      // keys are scarce on purpose: a level has two locked chests, and you should have to pick or pay
+      else if (q < 0.042) this.spawnPickup('key', x, e.y);
+      else if (q < 0.042 + (this.is('surge') ? 0.03 : 0.01)) this.spawnPickup('emp', x, e.y);
     } else this.bossDeath(e);
   }
 
@@ -2672,11 +2673,11 @@ export class GameScene extends Phaser.Scene {
     this.spawnPickup('scrap', spot.x, spot.y, n - 1);
     this.petDig();
     const q = Math.random();
-    if (q < 0.15) this.spawnPickup('key', spot.x, spot.y);
-    else if (q < 0.4) {
+    if (q < 0.08) this.spawnPickup('key', spot.x, spot.y);
+    else if (q < 0.33) {
       if (pl.hp < pl.maxHp) this.spawnPickup(pl.hp <= pl.maxHp - 3 ? 'heart' : 'half', spot.x, spot.y);
-    } else if (q < 0.5 && pl.guns.length > 1) this.spawnPickup('ammo', spot.x, spot.y);
-    else if (q < 0.56) this.spawnPickup('emp', spot.x, spot.y);
+    } else if (q < 0.43 && pl.guns.length > 1) this.spawnPickup('ammo', spot.x, spot.y);
+    else if (q < 0.49) this.spawnPickup('emp', spot.x, spot.y);
     if (r.type === 'bonus') this.spawnChest(spot.x, spot.y - 10, this.chestRoll('bonus'), true);
   }
 
