@@ -37,6 +37,7 @@ import {
   getMusicLevel,
   setIntensity,
 } from './audio.js';
+import { padJust } from './input.js';
 import {
   ACTIONS,
   hit,
@@ -1830,6 +1831,11 @@ export class UIScene extends Phaser.Scene {
       H = VIEW_H,
       c = this.drawn;
 
+    // a controller's Start is the menu key and its Back is the map key; A restarts after a run
+    const padStart = padJust(9),
+      padBack = padJust(8),
+      padA = padJust(0);
+    const hitP = (a: Action) => hit(a) || (a === 'pause' && padStart) || (a === 'map' && padBack);
     if (hit('full')) toggleFull(() => this.toast('Full screen is blocked in this view'));
     // Stopwatch and Slow Lens: the world goes blue while time is slow. Disco Ball: the lights change colour.
     // the clouds of a Scrap Storm slide in from above, drift, and leave again
@@ -1849,16 +1855,16 @@ export class UIScene extends Phaser.Scene {
     else if (this.skipEscape) {
       if (hitCode('Enter') || hitCode('Escape')) this.skipEscape();
     } else if (this.overOn) {
-      if (this.overReady && (hit('reload') || hitCode('Enter'))) g.restartRun();
+      if (this.overReady && (hit('reload') || hitCode('Enter') || padA)) g.restartRun();
     } else if (this.mapOn) {
-      if (hit('map') || hit('pause') || hit('inv')) this.setMap(false);
+      if (hitP('map') || hitP('pause') || hit('inv')) this.setMap(false);
       else this.hoverMap();
-    } else if (hit('map') && !this.setOn && !g.over && !g.leaving) {
+    } else if (hitP('map') && !this.setOn && !g.over && !g.leaving) {
       if (this.paused) this.setPaused(false);
       this.setMap(true);
     } else if (this.setOn) {
       // (an Esc that both left full screen and reached the game must not open the menu and close it again)
-      if (hit('pause') && !rebinding() && performance.now() - this.menuAt > 300) this.openSettings(false);
+      if (hitP('pause') && !rebinding() && performance.now() - this.menuAt > 300) this.openSettings(false);
       else if (this.setQuick && hit('inv') && !rebinding()) {
         // from the quick menu, the inventory key goes on to the inventory
         this.setQuick = false;
@@ -1868,9 +1874,9 @@ export class UIScene extends Phaser.Scene {
         this.refreshSettings();
       }
     } else if (this.paused) {
-      if (hit('pause') || hit('inv')) this.setPaused(false);
+      if (hitP('pause') || hit('inv')) this.setPaused(false);
       else if (hit('book')) this.openBook();
-    } else if (hit('pause')) this.openMenu();
+    } else if (hitP('pause')) this.openMenu();
     else if (hit('inv') && !g.over && !g.leaving) this.setPaused(true);
     else if (hit('book') && !g.over && !g.leaving) {
       // straight from the game: the book opens on its own, and closing it goes back to the game
@@ -1938,11 +1944,15 @@ export class UIScene extends Phaser.Scene {
           borderAlpha: hot ? 0.95 : 0.35,
           u: r > 30 ? 6 : 4,
         });
-      for (const b of inp.buttons) {
+      inp.buttons.forEach((b, i) => {
+        // the two gadget buttons only show once you hold a gadget (and a second one to swap to)
+        const shown = b.id === 'gadget' ? !!pl.gadget : b.id === 'swapG' ? !!pl.gadget && !!pl.gadget2 : true;
+        this.touchT[i].setVisible(shown);
+        if (!shown) return;
         const hot =
           b.id === 'use' ? !!g.near : b.id === 'emp' ? pl.emps > 0 : b.id === 'swap' ? pl.guns.length > 1 : true;
         btn(b.x, b.y, b.r, b.id === 'roll' ? 0xffd76a : b.id === 'emp' ? 0x7ef4ff : 0xe9edf5, hot);
-      }
+      });
       btn(this.pauseBtn.x, this.pauseBtn.y, this.pauseBtn.r, 0xe9edf5, true);
       const stick = (p: Phaser.Input.Pointer | null, dx: number, dy: number, col: number) => {
         const bx = p ? grid(p.downX) : dx,

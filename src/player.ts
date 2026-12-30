@@ -1000,11 +1000,8 @@ export class Player {
       // Overdrive Cell: you leave a hot trail while it lasts
       if (Math.random() < dt * 40) sc.fx.embers(this.x + (Math.random() - 0.5) * 8, this.y - 4, 0xffa040, 1);
     }
-    // with no gadget in hand, the gadget key is a spare roll key
-    if (inp.gadget) {
-      if (this.gadget) this.useGadget();
-      else inp.roll = true;
-    }
+    // (with no gadget in hand, the gadget key does nothing: it used to roll, which came as a surprise)
+    if (inp.gadget && this.gadget) this.useGadget();
     this.aim = inp.aimAngle;
     if (this.invT > 0) this.invT -= dt;
     if (this.safeT > 0) this.safeT -= dt;

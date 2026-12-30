@@ -10,6 +10,7 @@ import type { BookView } from './bookui.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
 import { fitCamera, grid } from './res.js';
 import { onAnyKey, moveName, keyName, isKey } from './keys.js';
+import { padJust } from './input.js';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -224,6 +225,10 @@ export class TitleScene extends Phaser.Scene {
       else if (p.x < bookT.width + 24 && p.y > H - 34) openIt();
       else go();
     });
+    this.padGo = () => {
+      off();
+      go();
+    };
     const off = onAnyKey((code) => {
       if (this.book || going) return;
       if (isKey('book', code)) return openIt();
@@ -234,7 +239,11 @@ export class TitleScene extends Phaser.Scene {
   }
   /** the collection book, while it is open */
   book: BookView | null = null;
+  /** starts a run from the title screen (set once the screen is built) */
+  padGo: (() => void) | null = null;
   override update() {
     if (this.book) this.book.update();
+    // a controller can start the game too: A or Start
+    else if ((padJust(0) || padJust(9)) && this.padGo) this.padGo();
   }
 }

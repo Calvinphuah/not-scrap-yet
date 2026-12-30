@@ -739,13 +739,19 @@ function startMusic() {
         soft = S.bw === 'triangle' || S.bw === 'sine',
         hz = (n: number, base: number) => base * Math.pow(2, n / 12);
       const b = S.bass[s];
-      if (b !== null) tone(S.bw, hz(b + tr, S.root), hz(b + tr, S.root), S.step * 1.7, soft ? 0.5 : 0.3, w, musicGain);
-      // the lead rests for half of the time while it is quiet, and takes turns between its phrases
+      if (b !== null) {
+        const f = hz(b + tr, S.root);
+        tone(S.bw, f, f, S.step * 1.7, soft ? 0.4 : 0.24, w, musicGain);
+        // the same note two octaves up, so the bass line is still there on speakers too small for the low one
+        tone('square', f * 4, f * 4, S.step * 0.8, 0.1, w, musicGain);
+      }
+      // the lead rests one bar in four while it is quiet, and takes turns between its phrases
       const n = S.lead[Math.floor(bar / 4) % S.lead.length][s];
-      if (n !== null && (intensity > 0 || bar % 4 >= 2)) {
+      if (n !== null && (intensity > 0 || bar % 4 !== 3)) {
         const f = hz(n, S.root * S.up),
-          v = S.lw === 'square' ? 0.05 : 0.1;
+          v = S.lw === 'square' ? 0.23 : 0.36;
         tone(S.lw, f, f, S.step * 0.9, v, w, musicGain);
+        tone('triangle', f * 2, f * 2, S.step * 0.7, v * 0.6, w, musicGain); // a bright edge, an octave above
         if (S.echo) tone(S.lw, f, f, S.step * 0.9, v * 0.35, w + S.step * 3, musicGain);
       }
       if (s === 0 && S.pad) {
@@ -754,11 +760,14 @@ function startMusic() {
         swell(hz(tr, S.root * 2), len, S.pad, w);
         swell(hz(tr + 7, S.root * 2), len, S.pad * 0.8, w);
         if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 2), len, S.pad * 0.8, w);
+        // (and the same chord higher up, where it can be heard)
+        swell(hz(tr + 7, S.root * 4), len, S.pad * 1.2, w);
+        if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 8), len, S.pad * 0.9, w);
       }
       if (s % 4 === 2) noise(0.03, 0.06, 4000, 1, 'highpass', w, 4000, musicGain);
       if (intensity > 0) {
         if (s % 2 === 1) noise(0.02, 0.04, 4500, 1, 'highpass', w, 4500, musicGain);
-        if (s % (intensity > 1 ? 4 : 8) === 0) tone('sine', 110, 40, 0.14, 0.7, w, musicGain);
+        if (s % (intensity > 1 ? 4 : 8) === 0) tone('sine', 110, 40, 0.14, 0.5, w, musicGain);
         if (s % 8 === 4) noise(0.09, 0.3, 1800, 1, 'bandpass', w, 1800, musicGain);
       }
       nextTime += S.step;
@@ -769,6 +778,22 @@ function startMusic() {
 
 /** For tests: how loud the output is right now (0 to 1), and which tune is playing. */
 let meter: AnalyserNode | null = null;
+/** Debug meter: how much of the sound is below and above 300 Hz. (Small speakers only play the part above.) */
+export function audioBands(): [number, number] {
+  if (!ctx || !master) return [0, 0];
+  audioPeak();
+  const d = new Float32Array(meter!.frequencyBinCount);
+  meter!.getFloatFrequencyData(d);
+  const hzPerBin = ctx.sampleRate / meter!.fftSize;
+  let lo = 0,
+    hi = 0;
+  for (let i = 1; i < d.length; i++) {
+    const p = Math.pow(10, d[i] / 10);
+    if (i * hzPerBin < 300) lo += p;
+    else hi += p;
+  }
+  return [lo, hi];
+}
 export function audioPeak() {
   if (!ctx || !master) return -1;
   if (!meter) {

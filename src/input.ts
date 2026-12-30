@@ -38,6 +38,8 @@ export class Input {
   fireJust: boolean;
   prevFire: boolean;
   prevPad: Record<number, boolean>;
+  /** touches that landed since the last frame */
+  taps: [number, number][] = [];
   prevRight: boolean;
   usingPad: boolean;
   touch: boolean;
@@ -87,6 +89,8 @@ export class Input {
       if (p.wasTouch) {
         this.touch = true;
         this.usingPad = true;
+        // remembered here, so that a tap shorter than one frame still presses its button
+        this.taps.push([grid(p.x), grid(p.y)]);
       }
     });
   }
@@ -95,13 +99,11 @@ export class Input {
     const pts: TouchPointer[] = this.scene.input.manager.pointers;
     if (this.tMove && !this.tMove.isDown) this.tMove = null;
     if (this.tAim && !this.tAim.isDown) this.tAim = null;
-    for (const p of pts) {
-      if (!p.isDown || !p.wasTouch || p.__press === p.downTime) continue;
-      p.__press = p.downTime;
-      let hitBtn = false;
+    const on = (x: number, y: number, b: { x: number; y: number; r: number }) =>
+      Math.hypot(x - b.x, y - b.y) <= b.r + 8;
+    for (const [x, y] of this.taps)
       for (const b of this.buttons) {
-        if (Math.hypot(grid(p.downX) - b.x, grid(p.downY) - b.y) > b.r + 8) continue;
-        hitBtn = true;
+        if (!on(x, y, b)) continue;
         if (b.id === 'roll') this.roll = true;
         if (b.id === 'use') this.use = true;
         if (b.id === 'swap') this.swap += 1;
@@ -110,6 +112,11 @@ export class Input {
         if (b.id === 'gadget') this.gadget = true;
         if (b.id === 'swapG') this.swapG = true;
       }
+    this.taps.length = 0;
+    for (const p of pts) {
+      if (!p.isDown || !p.wasTouch || p.__press === p.downTime) continue;
+      p.__press = p.downTime;
+      const hitBtn = this.buttons.some((b) => on(grid(p.downX), grid(p.downY), b));
       if (hitBtn || grid(p.downY) < 70) continue;
       if (grid(p.downX) < 430) {
         if (!this.tMove) this.tMove = p;
@@ -245,4 +252,20 @@ export class Input {
       this.aimAngle = Math.atan2(wp.y - py, wp.x - px);
     }
   }
+}
+
+// ---- gamepad buttons for the menus (the game itself reads the pad in Input above)
+const padWas: Record<number, boolean> = {};
+/** True on the frame a gamepad button goes down. 0 is A, 8 is Back, 9 is Start. */
+export function padJust(i: number): boolean {
+  let down = false;
+  try {
+    for (const p of navigator.getGamepads ? navigator.getGamepads() : [])
+      if (p && p.connected && p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.4)) down = true;
+  } catch (e) {
+    /* no pads */
+  }
+  const was = padWas[i];
+  padWas[i] = down;
+  return down && !was;
 }

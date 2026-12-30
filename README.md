@@ -11,9 +11,13 @@ Nothing to install. Works with keyboard and mouse, a gamepad, or touch. A refres
 
 ![Title screen](media/title.png)
 
-| Fight                                         | Boss                            | Inventory                                    |
-| --------------------------------------------- | ------------------------------- | -------------------------------------------- |
-| ![A fight on the lava level](media/fight.png) | ![A boss fight](media/boss.png) | ![The inventory screen](media/inventory.png) |
+![A fight on the lava level](media/play.gif)
+
+| Fight                                         | Boss intro                                   |
+| --------------------------------------------- | -------------------------------------------- |
+| ![A fight on the lava level](media/fight.png) | ![A boss intro card](media/intro.png)        |
+| **Boss fight**                                | **Inventory**                                |
+| ![A boss fight](media/boss.png)               | ![The inventory screen](media/inventory.png) |
 
 ## At a glance
 
@@ -73,6 +77,8 @@ Nothing to install. Works with keyboard and mouse, a gamepad, or touch. A refres
 | Map and teleport            | Tab                                                                |
 | Inventory                   | I (point at a gun or item and click Drop to leave it on the floor) |
 | Menu: settings, restart run | Esc                                                                |
+
+A controller works too: left stick moves, right stick aims, right trigger shoots, B rolls, A uses, X reloads, Y changes gun, a stick click sets off an EMP, Start opens the menu and Back opens the map. On a phone or tablet, two thumbs and on-screen buttons do the same.
 
 ## How it is built
 
