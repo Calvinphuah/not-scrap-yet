@@ -1395,6 +1395,7 @@ export class Player {
       spread = 34;
     }
     if (id === 'nova' && C.has('supernova')) count *= 2;
+    if (id === 'bigbang' && C.has('crunch')) count = 14;
     if (id === 'confetti' && C.has('bigparty')) count *= 2;
     if (id === 'glove' && C.has('onetwo')) {
       count = 2;
@@ -1652,6 +1653,16 @@ export class Player {
         }
       }
       if (id === 'trick') o.tint = 0xb8ffb0;
+      if (id === 'dart') {
+        o.tint = 0xff9a8a;
+        if (C.has('bullseye')) o.pierce = 2;
+      }
+      if (id === 'cracker') {
+        o.tint = 0xff7a5a;
+        if (C.has('skipper')) o.bounce = 3;
+      }
+      if (id === 'squall' && C.has('thunderhead')) o.chain = 3;
+      if (id === 'bigbang') o.tint = 0xffe08a;
       if (id === 'ball') {
         o.scale = 1.7;
         if (C.has('thunder')) o.chain = 7;

@@ -1931,6 +1931,10 @@ Object.assign(COMBOS, {
   trident: { name: 'Trident', req: ['icefork', 'freezer'], desc: 'Ice Fork fires five shots.' },
   roadworks: { name: 'Roadworks', req: ['dozer', 'scatter'], desc: 'Bulldozer slugs go through one enemy.' },
   snowplough: { name: 'Snow Plough', req: ['dozer', 'icefork'], desc: 'Bulldozer slugs chill.' },
+  bullseye: { name: 'Bullseye', req: ['dart', 'seeker'], desc: 'Darts go through two enemies.' },
+  skipper: { name: 'Skipping Stones', req: ['cracker', 'ricochet'], desc: 'Firecrackers bounce three times.' },
+  thunderhead: { name: 'Thunderhead', req: ['squall', 'arc'], desc: 'Storm Scatter sparks jump to three enemies.' },
+  crunch: { name: 'Big Crunch', req: ['bigbang', 'nova'], desc: 'Big Bang fires fourteen shots.' },
 } satisfies Record<string, ComboDef>);
 // Cursed items: each is strong, and each has a catch. You can always drop one again.
 Object.assign(ITEMS, {

@@ -22,7 +22,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Ten bosses**: four of eight guard bosses in a new order every run, then the Warden, who has a second form, and the Scrap King below the pit. Every boss has shield phases, a stun window and a last stand. One of them copies the gun in your hand. Each gets an intro card and its own entrance, and the guard bosses rest less and turn nasty sooner the deeper you meet them. From level 2, each level also has a champion: a big version of a normal enemy that guards the deepest room.
 - **Guns**: 55, from common to legendary, including charge weapons, laser beams that bounce off walls, a gun that spins up, a banana launcher, an anvil remote, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, gadgets with cooldowns, and a few cursed items that are strong but come with a catch.
-- **Combos**: 97 pairings of guns and items that unlock extra effects.
+- **Combos**: 101 pairings of guns and items that unlock extra effects.
 - **Transformations**: hold three things from one family (fire, ice, sparks, luck, pets or jokes) and the robot changes colour and gets a small bonus.
 - **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
 - **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
