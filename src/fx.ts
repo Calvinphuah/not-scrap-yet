@@ -161,6 +161,48 @@ export class FX {
     });
     return t;
   }
+  /** An item's picture pops up, hangs for a moment and fades: "this item just did something". */
+  icon(x: number, y: number, frame: string, scale = 2) {
+    const s = this.scene.add
+      .image(Math.round(x), Math.round(y), 'atlas', frame)
+      .setScale(scale * 0.4)
+      .setDepth(D.OVER);
+    this.scene.tweens.add({ targets: s, scale, y: y - 10, duration: 220, ease: 'Back.easeOut' });
+    this.scene.tweens.add({
+      targets: s,
+      alpha: 0,
+      y: y - 22,
+      delay: 520,
+      duration: 260,
+      onComplete: () => s.destroy(),
+    });
+  }
+  /** Something falls out of the sky onto a spot. `land` runs when it hits the floor. */
+  drop(frame: string, x: number, y: number, land: () => void, scale = 1, tint?: number, dur = 300) {
+    const sc = this.scene;
+    const sh = sc.add
+      .image(x, y + 2, 'atlas', 'shadow')
+      .setDepth(D.SHADOW)
+      .setScale(0.3)
+      .setAlpha(0.2);
+    const s = sc.add
+      .image(x, y - 170, 'atlas', frame)
+      .setScale(scale)
+      .setDepth(D.OVER);
+    if (tint !== undefined) s.setTint(tint);
+    sc.tweens.add({ targets: sh, scale: scale * 1.1, alpha: 0.7, duration: dur });
+    sc.tweens.add({
+      targets: s,
+      y: y - 4,
+      duration: dur,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        s.destroy();
+        sh.destroy();
+        if (!sc.over) land();
+      },
+    });
+  }
   lightning(x1: number, y1: number, x2: number, y2: number, tint = 0xbdf6ff) {
     const g = this.scene.add.graphics().setDepth(D.FX).setBlendMode('ADD');
     const segs = Math.max(2, Math.round(Math.hypot(x2 - x1, y2 - y1) / 9));

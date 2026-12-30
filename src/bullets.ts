@@ -38,6 +38,9 @@ const KIND: Record<string, BulletLook> = {
   blast: { f: 'b_bolt', tint: 0x6cff9a, gs: 0.5, r: 3 },
   ball: { f: 'b_orb', tint: 0xb9a4ff, gs: 1, r: 6, spin: 5 },
   laser: { f: 'b_needle', tint: 0xff5a6a, gs: 0.5, r: 3, rot: true }, // only when a laser gun fires as a partner
+  banana: { f: 'b_banana', tint: 0xffd76a, gs: 0.3, r: 4, spin: 13 },
+  glove: { f: 'b_glove', tint: 0xff5a4a, gs: 0.4, r: 6, rot: true },
+  bee: { f: 'bee', tint: 0xffd76a, gs: 0.25, r: 3, rot: true },
   e: { f: 'e_bullet', tint: 0xff2d6d, gs: 0.6, r: 3 },
   ebig: { f: 'e_big', tint: 0xff2d6d, gs: 0.9, r: 5 },
 };
@@ -96,6 +99,7 @@ export class Bullets {
     b.lucky = !!o.lucky;
     b.paint = !!o.paint;
     b.grow = !!o.grow;
+    b.party = !!o.party;
     b.dance = o.dance || 0;
     b.shrink = o.shrink || 0;
     b.bubble = o.bubble || 0;
@@ -219,6 +223,8 @@ export class Bullets {
       sfx('pop');
     } else if (!b.k.soft) sc.fx.sparks(b.x, b.y, b.k.tint, wall ? 4 : 3);
     if (b.coin) sc.coinLanded(b);
+    // a banana that hit nobody leaves its peel on the floor
+    if (b.kind === 'banana' && b.friendly && !b.hit.length) sc.dropPeel(b.x, b.y);
     this.kill(b);
   }
 

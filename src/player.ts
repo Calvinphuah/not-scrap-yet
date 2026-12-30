@@ -27,6 +27,20 @@ interface BulletMods {
   grow: boolean;
 }
 
+/** the colour the screen flashes when a gadget goes off: [colour, strength, milliseconds] */
+const GADGET_FLASH: Record<string, [number, number, number]> = {
+  bigred: [0xff2030, 0.5, 750],
+  cryo: [0xc9f0ff, 0.45, 650],
+  stopwatch: [0x8fa8ff, 0.35, 500],
+  odcell: [0xffa040, 0.3, 450],
+  shieldgen: [0x7ef4ff, 0.25, 400],
+  mirror: [0x7ef4ff, 0.4, 450],
+  storm: [0xffd76a, 0.4, 600],
+  medkit: [0x5cc4aa, 0.3, 500],
+  airstrike: [0xff9a3c, 0.2, 350],
+  discoball: [0xff5d8f, 0.35, 500],
+};
+const PARTY = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 const SHELL_KINDS: Record<string, number> = { bolt: 1, rivet: 1, pellet: 1, seven: 1 };
 const FLASH_TINT: Record<string, number> = {
   frost: 0x9fdcff,
@@ -102,6 +116,12 @@ export class Player {
   flywheel = false;
   rollLoad = false;
   steady = false;
+  shaky = false;
+  whoopee = false;
+  /** Mood Ring: 0 fire, 1 ice, 2 lightning. -1 while you do not have the ring. */
+  mood = -1;
+  anvilN = 0;
+  hatSpr: Phaser.GameObjects.Image | null = null;
   /** Guard Saw blades circling the player */
   saws = 0;
   sawSprs: Phaser.GameObjects.Image[] = [];
@@ -374,8 +394,13 @@ export class Player {
     this.magpie = it('magpie');
     this.hover = it('boosters');
     const rush = this.rushT > 0;
-    this.fireMul = (it('overclock') ? 1.2 : 1) * (it('goldgear') ? 1.35 : 1) * (rush ? 1.3 : 1);
-    this.speed = 112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1);
+    this.fireMul =
+      (it('overclock') ? 1.2 : 1) *
+      (it('goldgear') ? 1.35 : 1) *
+      (rush ? 1.3 : 1) *
+      (it('espresso') ? 1.12 : 1) *
+      (this.combos.has('doubleshot') ? 1.15 : 1);
+    this.speed = 112 * (it('boots') ? 1.12 : 1) * (rush ? 1.18 : 1) * (it('espresso') ? 1.12 : 1);
     this.cleats = it('cleats');
     this.echo = it('echo');
     this.opening = it('firstshot');
@@ -383,6 +408,10 @@ export class Player {
     this.flywheel = it('flywheel');
     this.rollLoad = it('rollload');
     this.steady = it('steady');
+    this.shaky = it('espresso');
+    this.whoopee = it('whoopee');
+    if (!it('moodring')) this.mood = -1;
+    else if (this.mood < 0) this.mood = Math.floor(Math.random() * 3);
     this.saws = it('guardsaw') ? (this.combos.has('buzzcut') ? 2 : 1) : 0;
     this.rollCd = it('boots') ? 0.06 : 0.16;
     const C = this.combos;
@@ -537,7 +566,10 @@ export class Player {
       sfx('deny');
       return;
     }
-    if ((id === 'storm' || id === 'cryo' || id === 'bigred') && !sc.enemies.some((e) => !e.dead && e.live)) {
+    if (
+      (id === 'storm' || id === 'cryo' || id === 'bigred' || id === 'discoball') &&
+      !sc.enemies.some((e) => !e.dead && e.live)
+    ) {
       sc.toast('No enemies here');
       sfx('deny');
       return;
@@ -564,6 +596,21 @@ export class Player {
     sfx('perfect');
     sc.fx.ring(this.x, this.y - 7, 3, 0xffd76a, 320);
     sc.fx.text(this.x, this.y - 26, def.name.toUpperCase(), '#ffd76a', 10);
+    // every gadget shows what it is, and the big ones light up the whole screen
+    sc.fx.icon(this.x, this.y - 56, 'it_' + id, 3);
+    const fl = GADGET_FLASH[id];
+    if (fl) sc.flash(fl[0], fl[1], fl[2]);
+    if (id === 'medkit')
+      for (let i = 0; i < 3; i++) sc.fx.text(this.x - 10 + i * 10, this.y - 14 - i * 3, '+', '#5cc4aa', 12, 20, 600);
+    if (id === 'discoball') {
+      const dur = this.combos.has('dancefloor') ? 8 : 4;
+      sc.discoT = dur;
+      for (const e of sc.enemies) if (!e.dead && e.live) sc.danceEnemy(e, dur);
+      for (let i = 0; i < 4; i++)
+        sc.fx.ring(this.x, this.y - 7, 10 + i * 3, [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff][i], 500 + i * 120);
+    }
+    if (id === 'resupply')
+      sc.fx.drop('it_resupply', this.x + 14, this.y, () => sc.fx.dustAt(this.x + 14, this.y, 6), 2);
     if (id === 'stopwatch') sc.slowT = 4;
     if (id === 'turret') {
       const tx = this.x + Math.cos(this.aim) * 16,
@@ -613,6 +660,10 @@ export class Player {
     if (id === 'cryo') {
       for (const e of sc.enemies) if (!e.dead && e.live) sc.freezeEnemy(e);
       sc.fx.ring(this.x, this.y - 7, 7, 0x9fdcff, 500);
+      sc.fx.ring(this.x, this.y - 7, 14, 0xc9f0ff, 700);
+      // a flurry of snow all over the room
+      for (let i = 0; i < 26; i++)
+        sc.fx.puff(this.x + (Math.random() - 0.5) * 360, this.y + (Math.random() - 0.5) * 220, 0xe8f8ff, 2);
     }
   }
   /** Adrenaline Pump: a kill starts (or tops up) three seconds of speed. */
@@ -811,7 +862,11 @@ export class Player {
       this.shieldT -= dt;
       this.scene.bullets.clearEnemy(this.x, this.y - 7, 17);
     }
-    if (this.odT > 0) this.odT -= dt;
+    if (this.odT > 0) {
+      this.odT -= dt;
+      // Overdrive Cell: you leave a hot trail while it lasts
+      if (Math.random() < dt * 40) sc.fx.embers(this.x + (Math.random() - 0.5) * 8, this.y - 4, 0xffa040, 1);
+    }
     // with no gadget in hand, the gadget key is a spare roll key
     if (inp.gadget) {
       if (this.gadget) this.useGadget();
@@ -890,6 +945,7 @@ export class Player {
       if (this.rollT >= DUR) {
         this.rolling = false;
         this.rollCdT = this.rollCd;
+        if (this.whoopee) sc.whoopee(this.x, this.y - 4);
       }
     } else {
       // starts and stops almost at once. On a sheet of ice (Cold Storage) you slide instead, unless you hover.
@@ -1149,6 +1205,12 @@ export class Player {
       spread = 12;
     }
     if (id === 'nova' && C.has('supernova')) count *= 2;
+    if (id === 'confetti' && C.has('bigparty')) count *= 2;
+    if (id === 'glove' && C.has('onetwo')) {
+      count = 2;
+      spread = 16;
+    }
+    if (this.shaky && count > 0) spread += 4; // too much coffee
     if (id === 'coin' && C.has('trustfund')) dmgMul *= 2;
     if (id === 'ember' && C.has('blueflame')) {
       dmgMul *= 1.6;
@@ -1176,7 +1238,7 @@ export class Player {
     }
     if (mode === 'blast') dmgMul *= 1 + 2.5 * c;
     const M = this.mods,
-      plain = !src.orbit && id !== 'wrench';
+      plain = !src.orbit && id !== 'wrench' && !src.vac && !src.anvil;
     if (M.twin && plain) {
       count += 1;
       spread = Math.max(spread, 7);
@@ -1191,6 +1253,19 @@ export class Player {
     // counted per pull of the trigger, not per pellet
     const bombShot = M.bomb && plain && (this.bombN = (this.bombN || 0) + 1) % 5 === 0;
     const luckyShot = M.lucky && plain && Math.random() < 1 / 6;
+    if (src.vac) sc.vacuum(bx, by, a0, src.range * (C.has('suction') ? 2 : 1), src.dmg * dmgMul);
+    if (src.anvil) {
+      // the anvil lands where you point, as far as the remote reaches
+      const far = inp.usingPad ? 110 : Math.hypot(inp.aimX - bx, inp.aimY - by);
+      const d = Math.min(src.range * rangeMul, far);
+      sc.dropAnvil(
+        bx + Math.cos(a0) * d,
+        by + Math.sin(a0) * d,
+        src.dmg * dmgMul,
+        C.has('piano') && ++this.anvilN % 3 === 0,
+      );
+    }
+    if (src.vac || src.anvil) count = 0; // these two do their work without bullets
     if (src.beam) {
       // lasers: no bullets, a line that hits at once. Bullet upgrades that make sense for light still count.
       const fan = (spread * Math.PI) / 180,
@@ -1290,6 +1365,11 @@ export class Player {
         o.paint = true;
         if (C.has('reel')) o.freeze = true;
       }
+      if (id === 'confetti') {
+        o.tint = PARTY[Math.floor(Math.random() * PARTY.length)];
+        o.party = true;
+      }
+      if (id === 'glove') o.scale = 1.3;
       if (id === 'recycler') {
         o.tint = 0x8cf08a;
         o.scale = 1.3 + 0.06 * Math.min(8, this.streak);
@@ -1393,6 +1473,17 @@ export class Player {
           if (!(o.knock! < 0)) o.knock = Math.max(o.knock || 0, 95); // a hook still pulls
         }
         if (M.grow) o.grow = true;
+        // Mood Ring: this room's mood rides on every shot
+        if (this.mood === 0) {
+          o.burn = Math.max(o.burn || 0, 2);
+          if (!o.tint) o.tint = 0xff9a3c;
+        } else if (this.mood === 1) {
+          o.chill = Math.max(o.chill || 0, 0.6);
+          if (!o.tint) o.tint = 0x9fdcff;
+        } else if (this.mood === 2) {
+          o.chain = Math.max(o.chain || 0, 1);
+          if (!o.tint) o.tint = 0xb9a4ff;
+        }
         if (M.paint) {
           o.paint = true;
           if (!o.tint) o.tint = 0xff8ab8;
@@ -1468,7 +1559,7 @@ export class Player {
       this.vx -= Math.cos(a0) * kick * 7;
       this.vy -= Math.sin(a0) * kick * 7;
     }
-    if (id !== 'gyro' && id !== 'wrench')
+    if (id !== 'gyro' && id !== 'wrench' && !src.vac && !src.anvil)
       sc.fx.muzzle(
         mx,
         my,
@@ -1573,6 +1664,15 @@ export class Player {
     } else if (this.jet) this.jet.setVisible(false);
     this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9 - hov));
     this.spr.setDepth(this.y);
+    // Tiny Top Hat: it does nothing, but you do wear it
+    const hat = this.items.includes('tophat');
+    if (hat && !this.hatSpr) this.hatSpr = sc.add.image(0, 0, 'atlas', 'tophat').setOrigin(0.5, 1);
+    if (this.hatSpr)
+      this.hatSpr
+        .setVisible(hat && !rollF)
+        .setPosition(this.spr.x, this.spr.y - 7)
+        .setDepth(this.y + 0.2)
+        .setAlpha(this.spr.alpha);
     const blink = this.invT > 0 && Math.floor(this.invT * 14) % 2 === 0;
     this.spr.setAlpha(blink ? 0.35 : 1);
     this.gunSpr.setAlpha(blink ? 0.35 : 1);
@@ -1650,6 +1750,7 @@ export class Player {
 
   die() {
     this.dead = true;
+    if (this.hatSpr) this.hatSpr.setVisible(false);
     if (this.jet) this.jet.setVisible(false);
     this.spr.setVisible(false);
     this.gunSpr.setVisible(false);

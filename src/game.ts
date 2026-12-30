@@ -182,6 +182,9 @@ export class GameScene extends Phaser.Scene {
   camKX!: number;
   jamT!: number;
   slowT!: number;
+  /** Disco Ball: seconds of coloured lights left */
+  discoT = 0;
+  peels: { x: number; y: number; t: number; spr: Image }[] = [];
   turrets!: Turret[];
   belts!: Belt[];
   zones!: Zone[];
@@ -260,6 +263,8 @@ export class GameScene extends Phaser.Scene {
     this.belts = [];
     this.turrets = [];
     this.slowT = 0;
+    this.discoT = 0;
+    this.peels = [];
     this.jamT = 0;
     this.camKX = 0;
     this.camKY = 0;
@@ -475,8 +480,20 @@ export class GameScene extends Phaser.Scene {
         if (e.dead) return;
         const x = e.x,
           y = e.y - e.oy;
-        this.fx.glow(x, y, 0xffd76a, 2, 200);
-        this.explode(x, y, 28, (e.def.boss ? 150 : 90) * pl.dmgMul, true, null);
+        // a lump of scrap comes down on it
+        this.fx.drop(
+          'scrap1',
+          x,
+          y,
+          () => {
+            if (e.dead) return;
+            this.fx.glow(x, y, 0xffd76a, 2, 200);
+            this.explode(x, y, 28, (e.def.boss ? 150 : 90) * pl.dmgMul, true, null);
+          },
+          3,
+          undefined,
+          220,
+        );
       });
     }
     this.fx.shake(300, 0.008);
@@ -534,7 +551,7 @@ export class GameScene extends Phaser.Scene {
       speed: 300,
       kind: 'rivet',
       friendly: true,
-      dmg: 8 * pl.dmgMul,
+      dmg: (pl.combos.has('butler') ? 16 : 8) * pl.dmgMul,
       life: 0.9,
     });
     sfx('smg');
@@ -900,6 +917,11 @@ export class GameScene extends Phaser.Scene {
   toast(msg: string, color?: string) {
     const u = this.ui;
     if (u) u.toast(msg, color);
+  }
+  /** The whole screen flashes a colour. */
+  flash(color: number, alpha?: number, dur?: number) {
+    const u = this.ui;
+    if (u) u.flash(color, alpha, dur);
   }
   banner(title: string, sub: string, color: string, icon?: string | null, urgent?: boolean) {
     const u = this.ui;
@@ -1349,7 +1371,7 @@ export class GameScene extends Phaser.Scene {
         sfx('catch');
       }
     }
-    if (e.danceT > 0) d *= 1.25;
+    if (e.danceT > 0) d *= this.player.combos.has('showtime') ? 2 : 1.25;
     if (e.shrinkT > 0) d *= 1.6;
     if ((e.frozenT > 0 || e.chill > 0) && this.player.cleats) d *= 1.3;
     if (e.paintUntil! > this.time.now) d *= 1.2;
@@ -1383,6 +1405,13 @@ export class GameScene extends Phaser.Scene {
           });
       }
       if (e.frozenT > 0 && b.kind === 'needle') d *= 1.5;
+      if (b.party) e.partyAt = this.time.now;
+      if (b.kind === 'banana') this.slipEnemy(e);
+      if (b.kind === 'glove') {
+        if (!e.def.boss) e.stun = Math.max(e.stun, this.player.combos.has('knockout') ? 2 : 0.5);
+        this.fx.text(e.x, e.y - e.oy - e.r - 6, 'POW!', '#ff7a6a', 11, 12, 450);
+        this.fx.shake(90, 0.006);
+      }
       if (b.burn) e.burnT = Math.max(e.burnT, b.burn);
       if (b.chill) this.chillEnemy(e, b.chill);
       if (b.freeze) this.freezeEnemy(e);
@@ -1863,6 +1892,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.suppressDrops) {
       const pl = this.player;
       if (pl.items.includes('adrenaline')) pl.rush();
+      // Confetti Cannon: a party where it died, and something for the guests
+      if (e.partyAt && this.time.now - e.partyAt < 1200) {
+        this.spawnPickup('scrap', x, e.y, 2);
+        for (const c of [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff]) fx.sparks(x, y, c, 4);
+      }
       // Wildfire: fire jumps from a burning enemy that dies to the ones around it
       if (e.burnT > 0 && pl.combos.has('wildfire')) {
         let lit = 0;
@@ -1894,6 +1928,7 @@ export class GameScene extends Phaser.Scene {
         pl.hp++;
         sfx('heart');
         this.fx.text(pl.x, pl.y - 24, 'OIL SIPHON', '#5cc4aa', 10);
+        this.fx.icon(pl.x, pl.y - 38, 'it_siphon', 3);
       }
     }
     if (this.suppressDrops) return;
@@ -1903,6 +1938,7 @@ export class GameScene extends Phaser.Scene {
       Math.floor(Math.random() * (b - a + 1)) +
       (this.player.combos.has('jackpot') ? 1 : 0) +
       (this.player.piggy ? 1 : 0) +
+      (this.player.combos.has('gentlebot') ? 1 : 0) +
       (this.is('payday') ? 1 : 0);
     if (e.def.boss) n *= 2;
     // money is meant to be tight: about a third less than before
@@ -2065,6 +2101,13 @@ export class GameScene extends Phaser.Scene {
       this.fx.puff(x, y, 0x8a7a66, 3);
       sfx('crate');
       const q = (Math.random() / this.crateLuck) * (this.is('crates') ? 0.6 : 1);
+      if (this.player.items.includes('surprise')) {
+        // Surprise Box: the crate goes off a moment after it breaks
+        const big = this.player.combos.has('fireworks');
+        this.time.delayedCall(70, () => {
+          if (!this.over) this.explode(x, y, big ? 48 : 28, (big ? 18 : 12) * this.player.dmgMul, true, null);
+        });
+      }
       if (q >= 0.34 && this.player.items.includes('party')) {
         this.spawnPickup('scrap', x, y + 6, 1);
         this.fx.sparks(x, y, 0xff7aa8, 5);
@@ -2099,6 +2142,7 @@ export class GameScene extends Phaser.Scene {
       pl.invT = 0.9;
       sfx('catch');
       this.fx.text(pl.x, pl.y - 22, 'CLANG!', '#b9c5d9');
+      this.fx.icon(pl.x, pl.y - 34, 'it_lid', 3);
       this.fx.ring(pl.x, pl.y - 7, 2, 0xb9c5d9, 240);
       this.bullets.clearEnemy(pl.x, pl.y - 7, 30);
       if (pl.combos.has('porcupine')) this.spikes(pl.x, pl.y - 7);
@@ -2106,7 +2150,11 @@ export class GameScene extends Phaser.Scene {
     }
     pl.damage(n);
     dareHit(this);
-    if (pl.items.includes('thorns')) this.spikes(pl.x, pl.y - 7);
+    if (pl.items.includes('thorns')) {
+      this.spikes(pl.x, pl.y - 7);
+      this.fx.icon(pl.x - 14, pl.y - 34, 'it_thorns', 2);
+    }
+    if (pl.items.includes('bees')) this.bees(pl.x, pl.y - 7);
     for (const o of this.enemies) if (!o.dead && !o.def.boss && o.type !== 'pylon') o.hopT = 0.35; // they got you: a little victory hop
     if (this.boss) this.bossHurt = true;
     if (pl.hp <= 0 && pl.items.includes('battery') && !this.batteryUsed) {
@@ -2116,7 +2164,10 @@ export class GameScene extends Phaser.Scene {
       this.empBlast(pl.x, pl.y - 6);
       this.banner('SPARE BATTERY', 'Back on your feet. It will recharge next level.', '#7ef4ff', 'it_battery');
     }
-    if (pl.hp > 0 && pl.items.includes('panic')) this.empBlast(pl.x, pl.y - 6);
+    if (pl.hp > 0 && pl.items.includes('panic')) {
+      this.empBlast(pl.x, pl.y - 6);
+      this.fx.icon(pl.x + 14, pl.y - 34, 'it_panic', 2);
+    }
     sfx('hurt');
     this.fx.shake(220, 0.012);
     this.hitstop = 45;
@@ -2183,26 +2234,222 @@ export class GameScene extends Phaser.Scene {
     this.fx.ring(x, y, 4, 0xff9a3c, 500, 3.6);
     const bombs = pl.combos.has('signal') ? 9 : 5;
     for (let i = 0; i < bombs; i++)
-      this.time.delayedCall(320 + i * (bombs > 5 ? 100 : 150), () => {
+      this.time.delayedCall(60 + i * (bombs > 5 ? 100 : 150), () => {
         if (this.over) return;
         const a = Math.random() * TAU,
-          d = i ? 8 + Math.random() * 22 : 0;
-        this.explode(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, 30, 26 * pl.dmgMul, true, null);
-        this.fx.shake(120, 0.006);
+          d = i ? 8 + Math.random() * 22 : 0,
+          bx = x + Math.cos(a) * d,
+          by = y + Math.sin(a) * d * 0.8;
+        // you see each bomb come down
+        this.fx.drop(
+          'b_bomb',
+          bx,
+          by,
+          () => {
+            this.explode(bx, by, 30, 26 * pl.dmgMul, true, null);
+            this.fx.shake(120, 0.006);
+          },
+          2,
+          undefined,
+          260,
+        );
       });
   }
   // Big Red Button gadget: every enemy in the room goes off like a small bomb
   bigRed() {
-    const pl = this.player;
+    const pl = this.player,
+      big = pl.combos.has('meltdown');
+    // alarm: red waves roll out from you, a target closes in on every enemy, then they all go off
+    sfx('charge');
+    this.fx.shake(500, 0.014);
+    for (let k = 0; k < 3; k++) this.time.delayedCall(k * 120, () => this.fx.ring(pl.x, pl.y - 7, 16, 0xff3040, 560));
     let i = 0;
     for (const e of this.enemies.slice()) {
       if (e.dead || !e.live) continue;
-      this.time.delayedCall(40 * i++, () => {
-        const big = pl.combos.has('meltdown');
-        if (!this.over && !e.dead)
-          this.explode(e.x, e.y - e.oy, big ? 34 : 24, (big ? 48 : 24) * pl.dmgMul, true, null);
+      const wait = 340 + 55 * i++;
+      this.fx.ring(e.x, e.y - e.oy, 0.5, 0xff3040, wait, 3.4);
+      this.fx.text(e.x, e.y - e.oy - e.r - 6, '!', '#ff5a6a', 12, 4, wait);
+      this.time.delayedCall(wait, () => {
+        if (this.over || e.dead) return;
+        this.fx.glow(e.x, e.y - e.oy, 0xff3040, 2.4, 260, 0.9);
+        this.explode(e.x, e.y - e.oy, big ? 40 : 30, (big ? 48 : 24) * pl.dmgMul, true, null);
+        this.fx.shake(120, 0.008);
       });
     }
+  }
+  // Whoopee Cushion: the end of a roll shoves everything near you away
+  whoopee(x: number, y: number) {
+    const pl = this.player;
+    let any = false;
+    for (const e of this.enemies) {
+      if (e.dead || !e.live) continue;
+      const dx = e.x - x,
+        dy = e.y - y,
+        d = Math.hypot(dx, dy) || 1;
+      if (d > 50 + e.r) continue;
+      any = true;
+      if (!e.def.boss && e.type !== 'pylon') {
+        e.kx += (dx / d) * 190;
+        e.ky += (dy / d) * 190;
+      }
+      if (pl.combos.has('spicy')) e.burnT = Math.max(e.burnT, 3);
+      this.hitEnemy(e, 4 * pl.dmgMul, null, true);
+    }
+    if (!any) return;
+    this.fx.puff(x, y, 0xb8e08a, 8);
+    this.fx.ring(x, y, 3.4, 0xb8e08a, 260);
+    this.fx.text(x, y - 18, 'PFFT', '#b8e08a', 10);
+    sfx('squish');
+  }
+  // Jar of Bees: they come out angry and find their own targets
+  bees(x: number, y: number) {
+    const pl = this.player,
+      n = pl.combos.has('queen') ? 10 : 5;
+    this.fx.icon(x, y - 30, 'it_bees', 3);
+    for (let i = 0; i < n; i++)
+      this.bullets.fire({
+        x,
+        y,
+        angle: (i / n) * TAU + Math.random() * 0.4,
+        speed: 170 + Math.random() * 40,
+        kind: 'bee',
+        friendly: true,
+        dmg: 6 * pl.dmgMul,
+        life: 2.4,
+        homing: 4,
+      });
+  }
+  // Shop Vac: eats enemy shots in a cone in front of you, spits them back, and drags enemies in
+  vacuum(x: number, y: number, a: number, reach: number, dmg: number) {
+    const pl = this.player,
+      half = 0.55,
+      inCone = (px: number, py: number, extra: number) => {
+        const d = Math.hypot(px - x, py - y);
+        return d < reach + extra && (d < 14 || Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(py - y, px - x) - a)) < half);
+      };
+    let ate = 0;
+    for (const b of this.bullets.list.slice()) {
+      if (!b.active || b.friendly || !inCone(b.x, b.y, 8)) continue;
+      this.fx.sparks(b.x, b.y, 0x7ef4ff, 2);
+      this.bullets.kill(b);
+      if (ate++ >= 3) continue;
+      const nb = this.bullets.fire({
+        x: x + Math.cos(a) * 10,
+        y: y + Math.sin(a) * 10,
+        angle: a + (Math.random() - 0.5) * 0.25,
+        speed: 320,
+        kind: 'e',
+        friendly: true,
+        dmg: 8 * pl.dmgMul,
+        life: 1.2,
+        tint: 0x7ef4ff,
+      });
+      if (nb) nb.spr.setTint(0x7ef4ff);
+    }
+    for (const e of this.enemies) {
+      if (e.dead || !e.live || !inCone(e.x, e.y - e.oy, e.r)) continue;
+      this.hitEnemy(e, dmg, null, true);
+      if (e.def.boss || e.type === 'pylon' || e.type === 'sprinkler') continue;
+      const d = Math.hypot(e.x - x, e.y - e.oy - y) || 1;
+      if (d > 26) {
+        e.kx -= ((e.x - x) / d) * 30;
+        e.ky -= ((e.y - e.oy - y) / d) * 30;
+      }
+    }
+    // the air rushing in
+    for (let i = 0; i < 2; i++) {
+      const r = reach * (0.45 + Math.random() * 0.55),
+        aa = a + (Math.random() - 0.5) * half * 1.8;
+      this.fx.sparks(x + Math.cos(aa) * r, y + Math.sin(aa) * r, 0xd8f0d0, 1, aa + Math.PI, 14);
+    }
+  }
+  // Anvil Remote: something heavy falls where you pointed
+  dropAnvil(x: number, y: number, dmg: number, piano: boolean) {
+    const pl = this.player;
+    // it cannot land inside a wall: aim past one and it falls just in front of it
+    const d = Math.hypot(x - pl.x, y - (pl.y - 6)),
+      n = Math.max(1, Math.ceil(d / 6));
+    for (let i = 1; i <= n; i++) {
+      const px = pl.x + ((x - pl.x) * i) / n,
+        py = pl.y - 6 + ((y - (pl.y - 6)) * i) / n;
+      if (this.solidAt(px, py) === 1) {
+        x = pl.x + ((x - pl.x) * Math.max(0, i - 2)) / n;
+        y = pl.y - 6 + ((y - (pl.y - 6)) * Math.max(0, i - 2)) / n;
+        break;
+      }
+    }
+    // close enough to an enemy counts as on it
+    let best = 30;
+    for (const e of this.enemies) {
+      if (e.dead || !e.live) continue;
+      const dd = Math.hypot(e.x - x, e.y - e.oy - y);
+      if (dd < best) {
+        best = dd;
+        x = e.x;
+        y = e.y - e.oy;
+      }
+    }
+    sfx('whistle');
+    const tx = x,
+      ty = y;
+    this.fx.drop(
+      'anvil',
+      tx,
+      ty + 4,
+      () => {
+        const r = piano ? 48 : 28;
+        this.explode(tx, ty, r, dmg * (piano ? 2 : 1), true, null);
+        this.fx.text(tx, ty - 16, piano ? 'PIANO!' : 'CLANG!', piano ? '#ffd76a' : '#b9c5d9', 12, 16, 700);
+        this.fx.shake(piano ? 320 : 180, piano ? 0.016 : 0.01);
+        this.fx.dustAt(tx, ty + 4, 8);
+        sfx('catch');
+        for (const e of this.enemies)
+          if (!e.dead && e.live && !e.def.boss && Math.hypot(e.x - tx, e.y - e.oy - ty) < r + e.r)
+            e.stun = Math.max(e.stun, 0.8);
+      },
+      piano ? 2.6 : 1.5,
+      piano ? 0x4a3a2a : undefined,
+      340,
+    );
+  }
+  // Banana Launcher: a peel waits on the floor for the next enemy to walk over it
+  dropPeel(x: number, y: number) {
+    if (this.solidAt(x, y) === 1) return;
+    if (this.peels.length >= 10) this.peels.shift()!.spr.destroy();
+    this.peels.push({ x, y, t: 9, spr: this.add.image(x, y, 'atlas', 'peel').setDepth(D.DECAL + 2) });
+  }
+  updatePeels(dt: number) {
+    for (let i = this.peels.length - 1; i >= 0; i--) {
+      const p = this.peels[i];
+      p.t -= dt;
+      let gone = p.t <= 0;
+      if (p.t < 1.5) p.spr.setAlpha(Math.floor(p.t * 10) % 2 ? 0.4 : 1);
+      if (!gone)
+        for (const e of this.enemies) {
+          if (e.dead || !e.live || e.def.fly || e.def.boss || e.type === 'pylon' || e.type === 'sprinkler') continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) > e.r + 5) continue;
+          this.slipEnemy(e);
+          gone = true;
+          break;
+        }
+      if (gone) {
+        p.spr.destroy();
+        this.peels.splice(i, 1);
+      }
+    }
+  }
+  slipEnemy(e: Enemy) {
+    if (e.def.boss || e.type === 'pylon' || e.stun > 0.3) return;
+    const slap = this.player.combos.has('slapstick'),
+      a = Math.random() * TAU;
+    e.stun = slap ? 2.2 : 1.2;
+    e.kx += Math.cos(a) * 170;
+    e.ky += Math.sin(a) * 170;
+    this.cancelAttack(e);
+    this.fx.text(e.x, e.y - e.oy - e.r - 6, 'SLIP!', '#ffd76a', 10);
+    this.fx.dustAt(e.x, e.y, 4);
+    sfx('squish');
+    if (slap) this.hitEnemy(e, 20 * this.player.dmgMul, null, true);
   }
 
   empBlast(x: number, y: number) {
@@ -2515,6 +2762,21 @@ export class GameScene extends Phaser.Scene {
     this.activeRoom = r;
     this.lidLeft = this.player.combos.has('thick') ? 2 : 1;
     dareStart(this);
+    const pl0 = this.player;
+    if (pl0.mood >= 0) {
+      // Mood Ring: a new mood for this fight
+      pl0.mood = (pl0.mood + 1 + Math.floor(Math.random() * 2)) % 3;
+      this.fx.icon(pl0.x, pl0.y - 38, 'it_moodring', 3);
+      this.fx.text(
+        pl0.x,
+        pl0.y - 24,
+        ['MOOD: FIRE', 'MOOD: ICE', 'MOOD: LIGHTNING'][pl0.mood],
+        ['#ff9a3c', '#9fdcff', '#b9a4ff'][pl0.mood],
+        10,
+        14,
+        1100,
+      );
+    }
     for (const g of r.gates!) {
       // the shutter slams shut: it drops from nothing to full height with a little bounce and a puff of dust
       this.block[g.i] = 1;
@@ -2667,6 +2929,7 @@ export class GameScene extends Phaser.Scene {
       pl.hp = Math.min(pl.maxHp, pl.hp + (pl.combos.has('packed') ? 2 : 1));
       sfx('heart');
       this.fx.text(pl.x, pl.y - 22, 'Lunch break', '#f39678');
+      this.fx.icon(pl.x, pl.y - 36, 'it_lunch', 3);
     }
     const n = 2 + Math.floor(Math.random() * 3);
     this.spawnPickup('scrap', spot.x, spot.y, 1);
@@ -2793,6 +3056,7 @@ export class GameScene extends Phaser.Scene {
     if (!c.free && pl.items.includes('keyring') && !this.masterUsed) {
       this.masterUsed = true;
       this.fx.text(c.x, c.y - 30, 'MASTER KEY', '#ffc93c', 10);
+      this.fx.icon(c.x, c.y - 44, 'it_keyring', 3);
     } else if (!c.free) {
       if (pl.keys < 1) {
         this.toast('You need a key. The shop sells them.', '#ffd866');
@@ -3663,6 +3927,8 @@ export class GameScene extends Phaser.Scene {
     }
     const en = this.enemies;
     if (this.slowT > 0) this.slowT -= dt;
+    if (this.discoT > 0) this.discoT -= dt;
+    if (this.peels.length) this.updatePeels(dt);
     if (this.jamT > 0) this.jamT -= dt;
     const edt = this.slowT > 0 ? dt * 0.3 : dt; // Stopwatch gadget
     for (let i = 0; i < en.length; i++)

@@ -125,6 +125,7 @@ const ROOM_COL: Record<RoomType, number> = {
   boss: 0xff4d8d,
 };
 const even = (v: number) => Math.round(v / 2) * 2;
+const DISCO_LIGHTS = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 
 // items that change your shots. The HUD shows these so you can see what your bullets do.
 const BULLET_ITEMS = [
@@ -188,6 +189,8 @@ export class UIScene extends Phaser.Scene {
   resumeT!: PText;
   pauseC!: Container;
   setOpenBtn!: Rect;
+  flashR!: Phaser.GameObjects.Rectangle;
+  tintR!: Phaser.GameObjects.Rectangle;
   mapLegend!: PText;
   bookBtn!: Rect;
   bookBtnT!: PText;
@@ -299,6 +302,9 @@ export class UIScene extends Phaser.Scene {
       H = VIEW_H;
     this.add.image(0, 0, 'vignette').setOrigin(0).setScale(2);
     this.hurt = this.add.image(0, 0, 'hurt').setOrigin(0).setScale(2).setAlpha(0);
+    // a wash of colour over the whole screen: a quick flash when a gadget goes off, a steady tint while time is slow
+    this.flashR = this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0xffffff).setOrigin(0).setAlpha(0);
+    this.tintR = this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0x8fa8ff).setOrigin(0).setAlpha(0);
 
     // hearts, then one row of counters: key, scrap, EMP
     this.hearts = [];
@@ -647,6 +653,12 @@ export class UIScene extends Phaser.Scene {
       duration: 300,
       onComplete: () => this.nextBanner(),
     });
+  }
+  /** The whole screen flashes a colour and fades. */
+  flash(color: number, alpha = 0.3, dur = 450) {
+    this.flashR.setFillStyle(color).setAlpha(alpha);
+    this.tweens.killTweensOf(this.flashR);
+    this.tweens.add({ targets: this.flashR, alpha: 0, duration: dur, ease: 'Quad.easeOut' });
   }
   hurtFlash() {
     this.hurt.setAlpha(0.9);
@@ -1513,6 +1525,10 @@ export class UIScene extends Phaser.Scene {
       c = this.drawn;
 
     if (hit('full')) toggleFull(() => this.toast('Full screen is blocked in this view'));
+    // Stopwatch and Slow Lens: the world goes blue while time is slow. Disco Ball: the lights change colour.
+    if (g.discoT > 0)
+      this.tintR.setFillStyle(DISCO_LIGHTS[Math.floor(g.time.now / 180) % DISCO_LIGHTS.length]).setAlpha(0.13);
+    else this.tintR.setFillStyle(0x8fa8ff).setAlpha(g.slowT > 0 ? 0.14 : 0);
     this.muteT.setText(isMuted() ? 'Sound is off (see Settings)' : '');
     if (this.book) this.book.update();
     else if (this.skipEscape) {

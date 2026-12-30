@@ -389,6 +389,7 @@ const SFX: Record<string, () => void> = {
   },
 };
 const GAP: Record<string, number> = {
+  whoosh: 150,
   disco: 70,
   graze: 40,
   pop: 40,

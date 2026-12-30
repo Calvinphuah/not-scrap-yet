@@ -67,6 +67,10 @@ export interface GunDef {
   ring?: boolean;
   /** the gun fires faster the longer the trigger is held: this much extra fire rate at full spin */
   spin?: number;
+  /** Shop Vac: no shots of its own. It eats enemy shots in front of you and spits them back. */
+  vac?: boolean;
+  /** Anvil Remote: no shots. Something heavy lands where you point. */
+  anvil?: boolean;
   /** read by Player.tryFire(); no gun in the table sets it at the moment */
 }
 
@@ -239,6 +243,8 @@ export interface ShotOptions {
   paint?: boolean;
   /** Snowball Rounds: the shot grows, and hits harder, the farther it flies */
   grow?: boolean;
+  /** Confetti Cannon: what it kills drops extra scrap */
+  party?: boolean;
   dance?: number;
   shrink?: number;
   bubble?: number;
@@ -299,6 +305,7 @@ export interface Bullet {
   lucky: boolean;
   paint: boolean;
   grow: boolean;
+  party: boolean;
   dance: number;
   shrink: number;
   bubble: number;
@@ -393,6 +400,8 @@ export interface Enemy {
   hopT?: number;
   lastOne?: boolean;
   paintUntil?: number;
+  /** when the Confetti Cannon last hit it */
+  partyAt?: number;
   zapT?: number;
   tooBig?: number;
   hitWall?: boolean;
