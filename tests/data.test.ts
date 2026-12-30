@@ -16,6 +16,10 @@ import {
   pickVisitor,
   VISITOR_WEIGHT,
   rollChestRarity,
+  FORMS,
+  FORM_NEED,
+  formsFor,
+  formOf,
 } from '../src/data.js';
 import { ITEM_ART } from '../src/art.js';
 import { ENEMY_ART, GUN_ART, ITEM_MAPS, LEG, NPC_ART } from '../src/sprites.js';
@@ -196,5 +200,19 @@ describe('chest rarity', () => {
       return ((c.epic ?? 0) + (c.legendary ?? 0)) / 20000;
     };
     expect(share(5)).toBeGreaterThan(share(1));
+  });
+
+  it('builds transformations out of real guns and items', () => {
+    for (const [id, f] of Object.entries(FORMS)) {
+      expect(f.of.length, id).toBeGreaterThanOrEqual(FORM_NEED + 2); // room to choose
+      for (const part of f.of) expect(GUNS[part] || ITEMS[part], id + ' needs ' + part).toBeDefined();
+    }
+    // nothing sits in two families
+    const all = Object.values(FORMS).flatMap((f) => f.of);
+    expect(new Set(all).size).toBe(all.length);
+    expect(formsFor((x) => ['hotsauce', 'hotloads'].includes(x))).toEqual([]);
+    expect(formsFor((x) => ['hotsauce', 'hotloads', 'ember'].includes(x))).toEqual(['furnace']);
+    expect(formOf('pup')).toBe('packleader');
+    expect(formOf('sparkplug')).toBeNull();
   });
 });

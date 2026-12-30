@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BOOK_KINDS, book, bookAll, bookShare, checkBook, found, markFound, resetBookCache } from '../src/book.js';
 import { COMBOS, ENEMIES, ENEMY_TIPS, GUNS, ITEMS } from '../src/data.js';
 
+import { inSandbox, setSandbox } from '../src/save.js';
+
 describe('collection book', () => {
   beforeEach(() => resetBookCache());
 
@@ -50,5 +52,14 @@ describe('collection book', () => {
       expect(ENEMY_TIPS[id].length, id).toBeLessThan(125);
     }
     for (const id of Object.keys(ENEMY_TIPS)) expect(ENEMIES[id], id).toBeDefined();
+  });
+
+  it('writes nothing while you are in the test room', () => {
+    setSandbox(true);
+    expect(inSandbox()).toBe(true);
+    expect(markFound('guns', 'sparkplug')).toBe(false);
+    expect(book().guns).toEqual([]);
+    setSandbox(false);
+    expect(markFound('guns', 'sparkplug')).toBe(true);
   });
 });

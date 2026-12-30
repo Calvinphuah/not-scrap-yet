@@ -23,6 +23,8 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Guns**: 48, from common to legendary, including charge weapons, laser beams that bounce off walls, a gun that spins up, a banana launcher, an anvil remote, and guns that can be held two at a time.
 - **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, and gadgets with cooldowns.
 - **Combos**: 84 pairings of guns and items that unlock extra effects.
+- **Transformations**: hold three things from one family (fire, ice, sparks, luck, pets or jokes) and the robot changes colour and gets a small bonus.
+- **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
 - **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
 - **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.

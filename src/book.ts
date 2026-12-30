@@ -2,6 +2,7 @@
 // Nothing here needs Phaser, so it can be tested on its own.
 
 import { COMBOS, ENEMIES, GUNS, ITEMS } from './data.js';
+import { inSandbox } from './save.js';
 
 export type BookKind = 'guns' | 'items' | 'combos' | 'enemies';
 export type Book = Record<BookKind, string[]>;
@@ -55,6 +56,7 @@ export function found(kind: BookKind, id: string): boolean {
 
 /** Writes something into the book. Returns true if it is new. */
 export function markFound(kind: BookKind, id: string): boolean {
+  if (inSandbox()) return false;
   const b = book();
   if (b[kind].includes(id) || !Object.hasOwn(TABLES[kind], id)) return false;
   b[kind].push(id);

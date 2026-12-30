@@ -1364,6 +1364,72 @@ Object.assign(COMBOS, {
 } satisfies Record<string, ComboDef>);
 
 /**
+ * Transformations. Hold three things from one family and the robot changes: a new look and one small bonus.
+ * `of` lists the guns and items that count.
+ */
+export interface FormDef {
+  name: string;
+  of: string[];
+  desc: string;
+  /** colour the robot takes */
+  tint: number;
+  css: string;
+}
+export const FORM_NEED = 3;
+export const FORMS: Record<string, FormDef> = {
+  furnace: {
+    name: 'Furnace',
+    of: ['hotsauce', 'hotloads', 'afterburn', 'powderkeg', 'ember', 'flare', 'toaster', 'lobber'],
+    desc: 'You glow red-hot. Fire you start burns twice as hard.',
+    tint: 0xffa070,
+    css: '#ff9a3c',
+  },
+  snowplow: {
+    name: 'Snowplow',
+    of: ['freezer', 'cleats', 'cryo', 'frost', 'snowball', 'lens'],
+    desc: 'You are freezing cold. Enemies close to you are chilled.',
+    tint: 0xa8e0ff,
+    css: '#9fdcff',
+  },
+  dynamo: {
+    name: 'Dynamo',
+    of: ['tesla', 'socks', 'rod', 'capacitor', 'battery', 'arc', 'ball', 'mlaser'],
+    desc: 'Sparks fly off you. Every 2 seconds a bolt hits the nearest enemy.',
+    tint: 0xc8b8ff,
+    css: '#b9a4ff',
+  },
+  highroller: {
+    name: 'High Roller',
+    of: ['luckycog', 'horseshoe', 'dice', 'luckyrounds', 'piggy', 'lucky7', 'coin'],
+    desc: 'You turn gold. Every kill drops 1 more scrap.',
+    tint: 0xffe08a,
+    css: '#ffd76a',
+  },
+  packleader: {
+    name: 'Pack Leader',
+    of: ['magpie', 'pup', 'liddrone', 'chomper', 'buddy'],
+    desc: 'Your pets make you brave. You deal 20% more damage.',
+    tint: 0xc8f0a8,
+    css: '#8cf08a',
+  },
+  clown: {
+    name: 'Class Clown',
+    of: ['tophat', 'whoopee', 'party', 'bees', 'discoball', 'banana', 'quacker', 'confetti', 'glove', 'anvil'],
+    desc: 'Enemies cannot stop laughing. They move 15% slower.',
+    tint: 0xffb0d0,
+    css: '#ff7aa8',
+  },
+};
+/** The forms you have, given a test for "do I hold this". */
+export function formsFor(has: (id: string) => boolean): string[] {
+  return Object.keys(FORMS).filter((f) => FORMS[f].of.filter(has).length >= FORM_NEED);
+}
+/** The family a gun or item belongs to, if any. */
+export function formOf(id: string): string | null {
+  return Object.keys(FORMS).find((f) => FORMS[f].of.includes(id)) || null;
+}
+
+/**
  * The characters you can meet. They are rare on purpose: a level has one only some of the time,
  * and each shows up at most once in a run. The number is how likely each is to be the one picked.
  */

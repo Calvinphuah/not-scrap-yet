@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { VIEW_W, VIEW_H } from './data.js';
 import { buildArt } from './art.js';
 import { initAudio, sfx } from './audio.js';
-import { loadRun } from './save.js';
+import { loadRun, setSandbox } from './save.js';
 import { bookLine, openBook } from './bookui.js';
 import type { BookView } from './bookui.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
@@ -106,6 +106,7 @@ export class TitleScene extends Phaser.Scene {
     ptext(this, W - 12, H - 12, 'v1.0', { color: '#5a6680' }).setOrigin(1, 1);
 
     // a run left unfinished (a refresh, a closed tab) picks up at the start of its level
+    setSandbox(false);
     const saved = loadRun();
     const start = ptext(
       this,
@@ -142,14 +143,17 @@ export class TitleScene extends Phaser.Scene {
     ).setOrigin(0.5);
 
     let going = false;
-    const go = () => {
+    const go = (creative = false) => {
       if (going) return;
       going = true;
       initAudio();
       sfx('get');
       this.cameras.main.fadeOut(300, 10, 13, 20);
       this.time.delayedCall(320, () =>
-        this.scene.start('Game', saved ? { floor: saved.floor, carry: saved.carry } : { floor: 1 }),
+        this.scene.start(
+          'Game',
+          creative ? { floor: 1, creative: true } : saved ? { floor: saved.floor, carry: saved.carry } : { floor: 1 },
+        ),
       );
     };
     // the collection book can be read from here: C, or a click on its line
@@ -162,8 +166,11 @@ export class TitleScene extends Phaser.Scene {
       });
     };
     const bookT = ptext(this, 12, H - 12, bookLine(), { color: '#7ef4ff' }).setOrigin(0, 1);
+    // the test room: every gun, item and enemy, and nothing is kept
+    const testT = ptext(this, bookT.width + 40, H - 12, 'T:  TEST ROOM', { color: '#8cf08a' }).setOrigin(0, 1);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.book) this.book.click(p.x, p.y);
+      else if (p.y > H - 34 && p.x >= testT.x - 12 && p.x < testT.x + testT.width + 12) go(true);
       else if (p.x < bookT.width + 24 && p.y > H - 34) openIt();
       else go();
     });
@@ -171,7 +178,7 @@ export class TitleScene extends Phaser.Scene {
       if (this.book || going) return;
       if (isKey('book', code)) return openIt();
       off();
-      go();
+      go(code === 'KeyT');
     });
     this.events.once('shutdown', off);
   }

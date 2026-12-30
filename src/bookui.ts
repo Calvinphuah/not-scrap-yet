@@ -22,6 +22,14 @@ import { sfx } from './audio.js';
 import { logoTexture, panel, ptext } from './ptext.js';
 import type { PTextOptions } from './ptext.js';
 
+/** The test room uses the book as its pick list: everything is open, and choosing a thing gives it to you. */
+export interface BookTools {
+  /** do you hold this now? */
+  holds(kind: BookKind, id: string): boolean;
+  pick(kind: BookKind, id: string): void;
+  buttons: { label: () => string; fn: () => void }[];
+}
+
 export interface BookView {
   /** call every frame: keys and the pointer */
   update(): void;
@@ -57,7 +65,8 @@ function ordered(kind: BookKind): string[] {
   return ids;
 }
 
-export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
+export function openBook(scene: Phaser.Scene, onClose: () => void, tools?: BookTools): BookView {
+  const seen = (k: BookKind, id: string) => !!tools || found(k, id);
   const W = VIEW_W,
     H = VIEW_H,
     c = scene.add.container(0, 0).setDepth(140);
@@ -70,8 +79,9 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     c.add(t);
     return t;
   };
-  logoTexture(scene, 'logo_book', 'COLLECTION', 3);
-  c.add(scene.add.image(32, 26, 'logo_book').setOrigin(0).setScale(2));
+  const logo = tools ? 'logo_test' : 'logo_book';
+  logoTexture(scene, logo, tools ? 'TEST ROOM' : 'COLLECTION', 3);
+  c.add(scene.add.image(32, 26, logo).setOrigin(0).setScale(2));
   T(W - 32, 50, 'Esc: back     Tab: next page', { color: DIM }).setOrigin(1, 0.5);
 
   // the four page tabs
@@ -107,7 +117,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
       const on = t.kind === kind;
       panel(tabG, t.x, t.y, t.w, t.h, { alpha: 1, fill: on ? 0x2a3147 : 0x141926, border: on ? 0xffd866 : 0x3a4460 });
       tabT[i]
-        .setText(TAB_NAME[t.kind] + '  ' + book()[t.kind].length + '/' + bookAll(t.kind).length)
+        .setText(TAB_NAME[t.kind] + (tools ? '' : '  ' + book()[t.kind].length + '/' + bookAll(t.kind).length))
         .setColor(on ? GOLD : DIM);
     });
   };
@@ -118,7 +128,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     if (!cell) return;
     selG.lineStyle(2, 0xffd866, 1).strokeRect(cell.x - 1, cell.y - 1, cell.w + 2, cell.h + 2);
     const id = cell.id,
-      has = found(kind, id);
+      has = seen(kind, id);
     let more = '';
     dIcon
       .setVisible(kind !== 'combos')
@@ -127,7 +137,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     if (kind === 'combos') {
       const cb = COMBOS[id];
       // the parts you already know are named: the rest is for you to work out
-      const part = (r: string) => (has || found(GUNS[r] ? 'guns' : 'items', r) ? itemName(r) : '?');
+      const part = (r: string) => (has || seen(GUNS[r] ? 'guns' : 'items', r) ? itemName(r) : '?');
       dName
         .setText(has ? cb.name : '? ? ?')
         .setColor(has ? CYAN : DIM)
@@ -158,7 +168,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
       dDesc.setText(has ? def.desc : 'Get it from a chest, the shop or the Lucky Lathe.').setPosition(DX, GRID_Y + 92);
       if (has) {
         const mine = Object.keys(COMBOS).filter((k) => COMBOS[k].req.includes(id)),
-          known = mine.filter((k) => found('combos', k));
+          known = mine.filter((k) => seen('combos', k));
         more = known.map((k) => '● ' + COMBOS[k].name + ':  ' + COMBOS[k].desc).join('\n');
         if (mine.length > known.length)
           more +=
@@ -171,6 +181,17 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
       }
     }
     if (!has && kind !== 'combos') dIcon.setTint(0x000000).setAlpha(0.6);
+    if (tools) {
+      const what =
+        kind === 'enemies'
+          ? 'Click to send one in.'
+          : kind === 'combos'
+            ? 'Click to get both parts.'
+            : tools.holds(kind, id)
+              ? 'You have this. Click to put it back.'
+              : 'Click to take it.';
+      more = what + (more ? '\n\n' + more : '');
+    }
     dMore.setText(more).setPosition(DX, dDesc.y + dDesc.height + 18);
   };
 
@@ -181,17 +202,19 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     const ids = ordered(kind);
     cells = [];
     if (kind === 'combos') {
-      // names in three columns
-      const rows = Math.ceil(ids.length / 3);
-      cols = 3;
+      // names in four columns, packed so that they all fit above the bottom line
+      cols = 4;
+      const rows = Math.ceil(ids.length / cols),
+        rowH = Math.min(20, Math.floor(340 / rows)),
+        colW = Math.floor((DX - 18 - GRID_X) / cols);
       ids.forEach((id, i) => {
-        const has = found('combos', id),
-          cell = { id, x: GRID_X + Math.floor(i / rows) * 190, y: GRID_Y + (i % rows) * 20, w: 184, h: 18 };
+        const has = seen('combos', id),
+          cell = { id, x: GRID_X + Math.floor(i / rows) * colW, y: GRID_Y + (i % rows) * rowH, w: colW - 2, h: rowH };
         // column by column on screen, but the arrow keys expect row by row: keep the list in screen order
         cells.push(cell);
-        const t = ptext(scene, cell.x + 6, cell.y + 9, has ? COMBOS[id].name : '? ? ?', {
+        const t = ptext(scene, cell.x + 3, cell.y + rowH / 2, has ? COMBOS[id].name : '? ? ?', {
           outline: false,
-          color: has ? CYAN : '#566078',
+          color: tools ? (tools.holds('combos', id) ? GOLD : '#b9c5d9') : has ? CYAN : '#566078',
         }).setOrigin(0, 0.5);
         page.add(t);
       });
@@ -201,13 +224,14 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
         gap = 4;
       cols = Math.floor((DX - 20 - GRID_X + gap) / (size + gap));
       ids.forEach((id, i) => {
-        const has = found(kind, id),
+        const has = seen(kind, id),
+          held = !!tools && tools.holds(kind, id),
           x = GRID_X + (i % cols) * (size + gap),
           y = GRID_Y + Math.floor(i / cols) * (size + gap);
         cells.push({ id, x, y, w: size, h: size });
         const boss = kind === 'enemies' && ENEMIES[id].boss;
         const edge = !has ? 0x2a3147 : kind === 'enemies' ? (boss ? 0xff4d8d : 0x5a6680) : RARITY[itemRarity(id)].color;
-        panel(g, x, y, size, size, { alpha: 1, fill: has ? 0x141926 : 0x1a2030, border: edge });
+        panel(g, x, y, size, size, { alpha: 1, fill: held ? 0x4a4420 : has ? 0x141926 : 0x1a2030, border: edge });
         const im = scene.add
           .image(x + size / 2, y + size / 2, 'atlas', kind === 'enemies' ? ENEMIES[id].frames[0] : itemIcon(id))
           .setScale(kind === 'enemies' ? (boss ? 1 : 2) : 2);
@@ -240,8 +264,22 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
     have += book()[k].length;
     all += bookAll(k).length;
   }
-  total.setText('Found ' + have + ' of ' + all + '.   Things show here the first time you get them, or fight them.');
+  if (!tools)
+    total.setText('Found ' + have + ' of ' + all + '.   Things show here the first time you get them, or fight them.');
   build();
+
+  // the test room's own buttons, along the bottom
+  const btns = (tools ? tools.buttons : []).map((b, i) => ({ ...b, x: 32 + i * 146, y: H - 48, w: 138, h: 28 }));
+  const btnT = btns.map((b) => {
+    panel(bg, b.x, b.y, b.w, b.h, { alpha: 1, fill: 0x1c2233, border: 0x7ef4ff });
+    return T(b.x + b.w / 2, b.y + b.h / 2, b.label(), { color: CYAN }).setOrigin(0.5);
+  });
+  const pick = () => {
+    const cell = cells[sel];
+    if (!tools || !cell) return;
+    tools.pick(kind, cell.id);
+    build();
+  };
 
   let lastX = -1,
     lastY = -1;
@@ -252,6 +290,7 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
       if (!open || performance.now() - openedAt < 150) return;
       if (hitCode('Escape') || hit('book') || hit('pause')) return close();
       if (hitCode('Tab')) return setTab(BOOK_KINDS[(BOOK_KINDS.indexOf(kind) + 1) % BOOK_KINDS.length]);
+      if (hitCode('Enter')) return pick();
       let to = sel;
       if (hitCode('ArrowLeft')) to--;
       if (hitCode('ArrowRight')) to++;
@@ -279,7 +318,17 @@ export function openBook(scene: Phaser.Scene, onClose: () => void): BookView {
       const i = cells.findIndex(inside);
       if (i >= 0) {
         sel = i;
-        showDetail();
+        if (tools) pick();
+        else showDetail();
+        return;
+      }
+      const b = btns.find(inside);
+      if (b) {
+        sfx('tick');
+        b.fn();
+        if (!open) return; // that button left the room
+        btns.forEach((o, k) => btnT[k].setText(o.label()));
+        build();
       } else if (y < 80 && x > W - 320) close(); // the "Esc: back" corner, for touch
     },
     close,

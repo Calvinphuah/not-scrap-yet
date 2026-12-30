@@ -20,6 +20,7 @@ import {
   THEMES,
   bossFor,
   newBossOrder,
+  FORMS,
 } from './data.js';
 import { generateFloor } from './dungeon.js';
 import { T, SYMBOLS } from './art.js';
@@ -32,7 +33,8 @@ import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
 import type { Dare } from './npcs.js';
-import { saveRun, clearRun } from './save.js';
+import { saveRun, clearRun, setSandbox } from './save.js';
+import type { BookTools } from './bookui.js';
 import type { PText } from './ptext.js';
 import { shakeMul, keyName } from './keys.js';
 import type { UIScene } from './ui.js';
@@ -68,6 +70,8 @@ type Carry = RunCarry;
 
 /** What a Game scene is started with. */
 interface GameData {
+  /** the test room: take anything, nothing is kept */
+  creative?: boolean;
   floor?: number;
   carry?: Carry | null;
   shift?: string | null;
@@ -182,6 +186,7 @@ export class GameScene extends Phaser.Scene {
   camKX!: number;
   jamT!: number;
   slowT!: number;
+  creative = false;
   /** Disco Ball: seconds of coloured lights left */
   discoT = 0;
   peels: { x: number; y: number; t: number; spr: Image }[] = [];
@@ -222,6 +227,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data?: GameData) {
+    this.creative = !!(data && data.creative);
+    setSandbox(this.creative);
+    this.god = this.creative;
     this.floor = (data && data.floor) || 1;
     this.carry = (data && data.carry) || null;
     this.bossOrder = (this.carry && this.carry.bossOrder) || newBossOrder();
@@ -288,7 +296,7 @@ export class GameScene extends Phaser.Scene {
     let unit = 1;
     try {
       unit = +(localStorage.getItem('scrapvault.unit') || 0);
-      if (this.floor === 1 && !this.carry) {
+      if (this.floor === 1 && !this.carry && !this.creative) {
         unit++;
         localStorage.setItem('scrapvault.unit', String(unit));
       }
@@ -298,7 +306,7 @@ export class GameScene extends Phaser.Scene {
     this.unit = Math.max(1, unit);
     // a work order for this level, and its own chest odds, so runs differ
     this.shift =
-      (this.floor === 1 && this.unit === 1) || Math.random() < 0.3
+      this.creative || (this.floor === 1 && this.unit === 1) || Math.random() < 0.3
         ? null
         : SHIFTS[Math.floor(Math.random() * SHIFTS.length)];
     if (this.forceShift) this.shift = SHIFTS.find((v) => v.id === this.forceShift) || null;
@@ -917,6 +925,19 @@ export class GameScene extends Phaser.Scene {
   toast(msg: string, color?: string) {
     const u = this.ui;
     if (u) u.toast(msg, color);
+  }
+  /** A transformation just happened: tell the player, loudly. */
+  onForm(id: string) {
+    const f = FORMS[id],
+      pl = this.player;
+    this.time.delayedCall(500, () => {
+      if (this.over) return;
+      sfx('legendary');
+      this.flash(f.tint, 0.45, 800);
+      for (let k = 0; k < 3; k++) this.time.delayedCall(k * 140, () => this.fx.ring(pl.x, pl.y - 7, 9, f.tint, 520));
+      this.fx.shake(300, 0.008);
+      this.banner('TRANSFORMED  ·  ' + f.name.toUpperCase(), f.desc, f.css);
+    });
   }
   /** The whole screen flashes a colour. */
   flash(color: number, alpha?: number, dur?: number) {
@@ -1939,6 +1960,7 @@ export class GameScene extends Phaser.Scene {
       (this.player.combos.has('jackpot') ? 1 : 0) +
       (this.player.piggy ? 1 : 0) +
       (this.player.combos.has('gentlebot') ? 1 : 0) +
+      (this.player.forms.has('highroller') ? 1 : 0) +
       (this.is('payday') ? 1 : 0);
     if (e.def.boss) n *= 2;
     // money is meant to be tight: about a third less than before
@@ -2025,11 +2047,18 @@ export class GameScene extends Phaser.Scene {
       if (this.floor === STORY.goal) {
         this.banner(STORY.win[0], 'The Spark: ' + STORY.win[1], '#7ef4ff', null, true);
         try {
-          localStorage.setItem('scrapvault.won', '1');
+          if (!this.creative) localStorage.setItem('scrapvault.won', '1');
         } catch (err) {
           /* storage may be off */
         }
-      } else this.banner(e.def.dead!, 'Take the lift up.', '#ffd866', null, true);
+      } else
+        this.banner(
+          e.def.dead!,
+          this.creative && !this.liftReady ? 'Press ' + keyName('book') + ' to pick another.' : 'Take the lift up.',
+          '#ffd866',
+          null,
+          true,
+        );
       this.pending--;
     });
   }
@@ -2496,14 +2525,76 @@ export class GameScene extends Phaser.Scene {
   saveBest() {
     try {
       const b = +(localStorage.getItem('scrapvault.best') || 0);
-      if (this.floor > b) localStorage.setItem('scrapvault.best', String(this.floor));
+      if (this.floor > b && !this.creative) localStorage.setItem('scrapvault.best', String(this.floor));
     } catch (e) {
       /* storage may be off */
     }
   }
   restartRun() {
     clearRun();
-    this.scene.restart({ floor: 1, carry: null });
+    this.scene.restart({ floor: 1, carry: null, creative: this.creative });
+  }
+  // ---- the test room
+  /** What the pick list can do. The book screen draws it. */
+  testTools(leave: () => void): BookTools {
+    const pl = this.player;
+    return {
+      holds: (kind, id) => (kind === 'combos' ? pl.combos.has(id) : kind !== 'enemies' && pl.has(id)),
+      pick: (kind, id) => {
+        if (kind === 'enemies') {
+          const p = this.randomSpot(this.curRoom || this.level.rooms[0]);
+          this.telegraphSpawn(id, p.x, p.y, 500);
+          sfx('spawn');
+          return;
+        }
+        const parts = kind === 'combos' ? COMBOS[id].req : [id];
+        for (const part of parts) {
+          if (!pl.has(part)) this.testGive(part);
+          else if (kind !== 'combos') {
+            const i = pl.guns.findIndex((g) => g.id === part);
+            if (i < 0) pl.removeItem(part);
+            else if (pl.guns.length > 1) pl.removeGun(i);
+            else {
+              sfx('deny'); // you always keep one gun
+              return;
+            }
+          }
+        }
+        sfx('get');
+      },
+      buttons: [
+        { label: () => (this.god ? 'Damage: off' : 'Damage: on'), fn: () => (this.god = !this.god) },
+        {
+          label: () => 'Clear enemies',
+          fn: () => {
+            this.suppressDrops = true;
+            for (const e of this.enemies.slice()) if (!e.dead && !e.def.boss) this.killEnemy(e);
+            this.suppressDrops = false;
+            for (const e of this.enemies.slice()) if (!e.dead) this.killEnemy(e);
+            this.bullets.clearEnemy(pl.x, pl.y, 99999);
+          },
+        },
+        {
+          label: () => 'Empty bag',
+          fn: () => {
+            for (const id of pl.items.slice()) pl.removeItem(id);
+            for (let i = 0; i < 2; i++) if (pl.gadget) pl.removeItem(pl.gadget);
+            while (pl.guns.length > 1) pl.removeGun(pl.guns.length - 1);
+          },
+        },
+        { label: () => 'Leave', fn: leave },
+      ],
+    };
+  }
+  testGive(id: string) {
+    const pl = this.player;
+    if (GUNS[id]) {
+      pl.addGun(id);
+      return;
+    }
+    // two gadgets fit in the bag: a third one replaces the one in hand
+    if (ITEMS[id].use && pl.gadget && pl.gadget2) pl.removeItem(pl.gadget);
+    pl.addItem(id);
   }
   /** Everything the run carries right now, as it would be handed to the next level. */
   runCarry(): Carry {
@@ -3874,11 +3965,12 @@ export class GameScene extends Phaser.Scene {
       },
     });
     this.time.delayedCall(950, () => this.cameras.main.fadeOut(400, 10, 13, 20));
-    this.time.delayedCall(1400, () => this.scene.restart({ floor: this.floor + 1, carry }));
+    this.time.delayedCall(1400, () => this.scene.restart({ floor: this.floor + 1, carry, creative: this.creative }));
   }
   /** What the player should be doing right now, for the HUD. */
   goalText(): string {
     if (this.over) return '';
+    if (this.creative) return 'Test room.  ' + keyName('book') + ': pick anything';
     const last = this.floor >= STORY.goal;
     if (this.boss && !this.boss.dead) return 'Beat ' + this.boss.def.name;
     // Sgt. Clamp's dare comes first while it is on
@@ -3928,6 +4020,12 @@ export class GameScene extends Phaser.Scene {
     const en = this.enemies;
     if (this.slowT > 0) this.slowT -= dt;
     if (this.discoT > 0) this.discoT -= dt;
+    if (this.creative) {
+      // nothing runs out in the test room
+      for (const g of this.player.guns) g.ammo = GUNS[g.id].ammo;
+      this.player.scrap = Math.max(this.player.scrap, 500);
+      this.player.keys = Math.max(this.player.keys, 9);
+    }
     if (this.peels.length) this.updatePeels(dt);
     if (this.jamT > 0) this.jamT -= dt;
     const edt = this.slowT > 0 ? dt * 0.3 : dt; // Stopwatch gadget

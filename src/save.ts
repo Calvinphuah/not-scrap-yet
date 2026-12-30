@@ -143,7 +143,18 @@ export function checkRun(v: unknown): SavedRun | null {
   };
 }
 
+// The test room gives you anything you like, so nothing that happens there may be kept:
+// not the run, not the best level, not the collection book.
+let sandbox = false;
+export function setSandbox(on: boolean): void {
+  sandbox = on;
+}
+export function inSandbox(): boolean {
+  return sandbox;
+}
+
 export function saveRun(floor: number, carry: RunCarry): void {
+  if (sandbox) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ floor, carry }));
   } catch {
@@ -161,6 +172,7 @@ export function loadRun(): SavedRun | null {
 }
 
 export function clearRun(): void {
+  if (sandbox) return; // the real run waits on the title screen
   try {
     localStorage.removeItem(KEY);
   } catch {

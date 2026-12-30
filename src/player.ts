@@ -3,7 +3,7 @@ import { castBeam, drawBeam, flashBeam } from './beams.js';
 import { markFound } from './book.js';
 // The player: movement, dodge roll, guns, items and combos.
 import { rollToPointer } from './keys.js';
-import { ITEMS as ITEM_DEFS, GUNS, COMBOS, WILD_POOL, D } from './data.js';
+import { ITEMS as ITEM_DEFS, GUNS, COMBOS, WILD_POOL, D, FORMS, formsFor } from './data.js';
 import { sfx } from './audio.js';
 import type { Bullet, Enemy, GunSlot, SpareGadget, Image, PlayerCarry, RunStats, ShotOptions } from './types.js';
 import type { GameScene } from './game.js';
@@ -122,6 +122,10 @@ export class Player {
   mood = -1;
   anvilN = 0;
   hatSpr: Phaser.GameObjects.Image | null = null;
+  /** transformations: see FORMS */
+  forms = new Set<string>();
+  formT = 0;
+  zapN = 0;
   /** Guard Saw blades circling the player */
   saws = 0;
   sawSprs: Phaser.GameObjects.Image[] = [];
@@ -300,6 +304,7 @@ export class Player {
     if (this.gadget) markFound('items', this.gadget);
     if (this.gadget2) markFound('items', this.gadget2.id);
     for (const id of this.combos) markFound('combos', id);
+    this.checkForms(true);
   }
 
   save(): PlayerCarry {
@@ -345,6 +350,7 @@ export class Player {
     this.emptyTold = false;
     this.dryTold = false;
     for (const c of [...this.combos]) if (!COMBOS[c].req.every((r) => this.has(r))) this.combos.delete(c);
+    this.checkForms();
     this.recalc();
     this.setGunSprite();
   }
@@ -373,7 +379,8 @@ export class Player {
       (it('hotloads') ? 1.2 : 1) *
       (it('goldgear') ? 1.35 : 1) *
       (it('bigbore') ? 1.25 : 1) *
-      (it('laststand') && this.hp <= 2 ? 1.5 : 1);
+      (it('laststand') && this.hp <= 2 ? 1.5 : 1) *
+      (this.forms.has('packleader') ? 1.2 : 1);
     // bullet upgrades
     this.mods = {
       drill: it('drilltips'),
@@ -466,6 +473,7 @@ export class Player {
           'Spare gadget stored.  ' + (this.scene.inp.touch ? 'SWAP' : 'X') + ' swaps gadgets',
           '#ffd76a',
         );
+        this.checkCombos();
         return;
       }
       if (old) this.scene.dropGadget(old, this.x, this.y);
@@ -473,6 +481,8 @@ export class Player {
       this.gadgetCd = 0;
       this.gadgetMax = ITEM_DEFS[id].cd!;
       this.scene.gadgetHint(old);
+      this.dropCombos();
+      this.checkCombos();
       return;
     }
     if (this.items.includes(id)) return;
@@ -550,6 +560,7 @@ export class Player {
   /** Switches off combos whose parts you no longer hold. */
   dropCombos() {
     for (const id of [...this.combos]) if (!COMBOS[id].req.every((r) => this.has(r))) this.combos.delete(id);
+    this.checkForms();
     this.recalc();
     this.setGunSprite();
   }
@@ -678,6 +689,26 @@ export class Player {
   /** Things that run every frame for the items you carry. */
   itemTick(dt: number) {
     const sc = this.scene;
+    // transformations: a few specks so you can see the change, and the two that act on their own
+    if (this.forms.size && !this.dead) {
+      const F = this.forms,
+        px = this.x + (Math.random() - 0.5) * 12,
+        py = this.y - 6 + (Math.random() - 0.5) * 12;
+      if (F.has('furnace') && Math.random() < dt * 9) sc.fx.embers(px, py, 0xff9a3c, 1);
+      if (F.has('snowplow') && Math.random() < dt * 6) sc.fx.puff(px, py, 0xe8f8ff, 1);
+      if (F.has('dynamo') && Math.random() < dt * 6) sc.fx.sparks(px, py, 0xb9a4ff, 1);
+      if (F.has('highroller') && Math.random() < dt * 6) sc.fx.sparks(px, py, 0xffd76a, 1);
+      if (F.has('clown') && Math.random() < dt * 6)
+        sc.fx.sparks(px, py, [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff][Math.floor(Math.random() * 4)], 1);
+      this.formT -= dt;
+      if (this.formT <= 0) {
+        this.formT = 0.5;
+        if (F.has('snowplow'))
+          for (const e of sc.enemies)
+            if (!e.dead && e.live && Math.hypot(e.x - this.x, e.y - this.y) < 58 + e.r) sc.chillEnemy(e, 1.2);
+        if (F.has('dynamo') && (this.zapN = (this.zapN + 1) % 4) === 0) sc.rodZap(1);
+      }
+    }
     // spin-up: the Crank Gun and the Flywheel wind up while the trigger is down, and wind down when it is not
     const winding =
       sc.inp.fire &&
@@ -734,6 +765,24 @@ export class Player {
       this.scene.onCombo(id);
       this.recalc();
     }
+    this.checkForms();
+  }
+  /** Works out which transformations you have now. A new one is announced, unless `quiet`. */
+  checkForms(quiet?: boolean) {
+    const now = formsFor((id) => this.has(id));
+    let changed = false;
+    for (const f of [...this.forms])
+      if (!now.includes(f)) {
+        this.forms.delete(f);
+        changed = true;
+      }
+    for (const f of now)
+      if (!this.forms.has(f)) {
+        this.forms.add(f);
+        changed = true;
+        if (!quiet) this.scene.onForm(f);
+      }
+    if (changed) this.recalc();
   }
 
   switchTo(i: number, quiet?: boolean) {
@@ -1664,6 +1713,11 @@ export class Player {
     } else if (this.jet) this.jet.setVisible(false);
     this.spr.setPosition(sx, sy + (rollF ? -6 + bob : -9 - hov));
     this.spr.setDepth(this.y);
+    // a transformation colours the whole robot (the newest one wins)
+    let form: string | null = null;
+    for (const f of this.forms) form = f;
+    if (form) this.spr.setTint(FORMS[form].tint);
+    else this.spr.clearTint();
     // Tiny Top Hat: it does nothing, but you do wear it
     const hat = this.items.includes('tophat');
     if (hat && !this.hatSpr) this.hatSpr = sc.add.image(0, 0, 'atlas', 'tophat').setOrigin(0.5, 1);

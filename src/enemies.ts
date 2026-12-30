@@ -179,7 +179,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
     if (e.burnTick <= 0) {
       e.burnTick = 0.25;
       fx.embers(e.x, e.y - e.oy, 0xff9a3c, 2);
-      sc.hitEnemy(e, 1.1 * pl.dmgMul, null, true);
+      sc.hitEnemy(e, 1.1 * pl.dmgMul * (pl.forms.has('furnace') ? 2 : 1), null, true);
       if (e.dead) return;
     }
   }
@@ -216,7 +216,10 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
 
   let mvx = 0,
     mvy = 0;
-  const slow = (e.chillT > 0 ? (e.def.boss ? 0.8 : 0.55) : 1) * (e.rage ? 1.2 : 1);
+  const slow =
+    (e.chillT > 0 ? (e.def.boss ? 0.8 : 0.55) : 1) *
+    (e.rage ? 1.2 : 1) *
+    (pl.forms.has('clown') && !e.def.boss ? 0.85 : 1);
   const dx = pl.x - e.x,
     dy = pl.y - e.y,
     dist = Math.hypot(dx, dy) || 1;

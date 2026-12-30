@@ -15,9 +15,12 @@ import {
   itemRarity,
   ENEMIES,
   bossFor,
+  FORMS,
+  FORM_NEED,
+  formOf,
 } from './data.js';
 import { SYMBOLS, cursorCss } from './art.js';
-import { sfx, isMuted, initAudio, setVolume, getVolume, VOL_NAMES, setMusic, getMusic } from './audio.js';
+import { sfx, isMuted, initAudio, setVolume, getVolume, VOL_NAMES, setMusic, getMusic, setIntensity } from './audio.js';
 import {
   ACTIONS,
   hit,
@@ -841,7 +844,7 @@ export class UIScene extends Phaser.Scene {
       g = this.bagG;
     g.clear();
     this.resumeT.setText(keyName('inv') + ' or Esc: back      ' + keyName('map') + ': map');
-    this.bookBtnT.setText(bookLine());
+    this.bookBtnT.setText(this.g.creative ? keyName('book') + ':  PICK LIST' : bookLine());
     this.ctrlLine.setText(
       moveName() +
         ' move    ' +
@@ -891,7 +894,16 @@ export class UIScene extends Phaser.Scene {
     y += bag.length ? Math.ceil(bag.length / 11) * 50 + 12 : 34;
     this.invCombL.setPosition(32, y);
     const on = Object.keys(COMBOS).filter((id) => pl.combos.has(id));
-    this.invCombN.setText(on.length + ' of ' + Object.keys(COMBOS).length + ' found').setPosition(120, y);
+    const forms = [...pl.forms].map((f) => FORMS[f].name);
+    this.invCombN
+      .setText(
+        on.length +
+          ' of ' +
+          Object.keys(COMBOS).length +
+          ' found' +
+          (forms.length ? '      Form:  ' + forms.join(', ') : ''),
+      )
+      .setPosition(120, y);
     y += 24;
     this.invChipT.forEach((t, i) => {
       const id = on[i];
@@ -946,7 +958,14 @@ export class UIScene extends Phaser.Scene {
       this.dRar
         .setText(R.name + (GUNS[id] ? ' gun' : def.use ? ' gadget   [' + keyName('gadget') + ']' : ' item'))
         .setPosition(702, 140);
-      this.dDesc.setText(def.desc).setPosition(626, 186);
+      // the family it belongs to: three from one family transform you
+      const fam = formOf(id),
+        got = fam ? FORMS[fam].of.filter((x) => pl.has(x)).length : 0;
+      this.dDesc
+        .setText(
+          def.desc + (fam ? '\n\n' + FORMS[fam].name + ' set:  ' + Math.min(got, FORM_NEED) + ' of ' + FORM_NEED : ''),
+        )
+        .setPosition(626, 186);
       y = 186 + this.dDesc.height + 20;
       list = Object.keys(COMBOS)
         .filter((c) => COMBOS[c].req.includes(id))
@@ -977,10 +996,21 @@ export class UIScene extends Phaser.Scene {
   openBook(fromGame = false) {
     if (this.book) return;
     sfx('tick');
-    this.book = openBook(this, () => {
-      this.book = null;
-      if (fromGame && this.paused) this.setPaused(false);
-    });
+    const g = this.g,
+      leave = () => {
+        this.setPaused(false);
+        setIntensity(0);
+        this.scene.stop('Game');
+        this.scene.start('Title'); // this also stops the HUD
+      };
+    this.book = openBook(
+      this,
+      () => {
+        this.book = null;
+        if (fromGame && this.paused) this.setPaused(false);
+      },
+      g.creative ? g.testTools(leave) : undefined,
+    );
   }
   setPaused(on: boolean) {
     this.paused = on;
