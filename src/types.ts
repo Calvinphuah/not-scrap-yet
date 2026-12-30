@@ -396,6 +396,8 @@ export interface Enemy {
   born: number;
   face: number;
   elite?: boolean;
+  /** a boss waits this long, unseen, while its intro card is up */
+  hold?: number;
   /** the Orbiter's three orbs, and where a Burster's orb will go off */
   orbs?: Image[];
   orb?: { x: number; y: number; t: number } | null;

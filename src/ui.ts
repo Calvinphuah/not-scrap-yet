@@ -665,6 +665,62 @@ export class UIScene extends Phaser.Scene {
       duration: 400,
     });
   }
+  /**
+   * A boss walks in: a dark band closes over the middle of the screen, its picture slides in from the left and
+   * its name from the right. The fight waits for the two seconds this takes.
+   */
+  bossCard(name: string, title: string, kicker: string, frame: string, tint: number) {
+    const W = VIEW_W,
+      key = 'logo_boss_' + name.replace(/\W/g, '');
+    logoTexture(
+      this,
+      key,
+      name.toUpperCase(),
+      3,
+      ['#fff0f4', '#ffd0dc', '#ffa8c0', '#ff84a6', '#f0628c', '#d04672', '#a8305a'],
+      ['#fff6f9', '#4a1026', '#6a1a36'],
+    );
+    const css = '#' + tint.toString(16).padStart(6, '0');
+    const band = this.add.graphics().setPosition(0, 270).setDepth(600);
+    band.fillStyle(0x07090f, 0.92).fillRect(0, -76, W, 152);
+    band.fillStyle(tint, 0.1).fillRect(0, -76, W, 152);
+    band.fillStyle(tint, 1).fillRect(0, -76, W, 3).fillRect(0, 73, W, 3);
+    band.setScale(1, 0);
+    const shade = this.add
+      .image(-190, 276, 'atlas', frame)
+      .setScale(5)
+      .setTintFill(0x000000)
+      .setAlpha(0.5)
+      .setDepth(601);
+    const pic = this.add.image(-200, 268, 'atlas', frame).setScale(5).setDepth(602);
+    const logo = this.add
+      .image(W + 40, 264, key)
+      .setOrigin(0, 0.5)
+      .setScale(3)
+      .setDepth(602);
+    const lx = Math.min(410, W - 24 - logo.displayWidth);
+    const kick = this.txt(lx, 212, kicker, { outline: false, color: css }).setAlpha(0).setDepth(602);
+    const sub = this.txt(lx, 306, title, { px: 2, outline: false, color: '#ffe4ec' }).setAlpha(0).setDepth(602);
+    const all = [band, shade, pic, logo, kick, sub];
+    this.tweens.add({ targets: band, scaleY: 1, duration: 160, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: pic, x: 200, duration: 300, delay: 90, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: shade, x: 210, duration: 300, delay: 90, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: logo, x: lx, duration: 300, delay: 170, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: [kick, sub], alpha: 1, duration: 200, delay: 430 });
+    // while it holds, the picture drifts on a little, so the card never sits dead still
+    this.tweens.add({ targets: [pic, shade], x: '+=16', duration: 1300, delay: 400 });
+    this.time.delayedCall(1750, () => {
+      this.tweens.add({ targets: [pic, shade], x: -220, duration: 200, ease: 'Cubic.easeIn' });
+      this.tweens.add({ targets: [logo, kick, sub], x: W + 40, duration: 200, ease: 'Cubic.easeIn' });
+      this.tweens.add({
+        targets: band,
+        scaleY: 0,
+        duration: 180,
+        delay: 120,
+        onComplete: () => all.forEach((o) => o.destroy()),
+      });
+    });
+  }
   banner(title: string, sub?: string | null, color = COPPER, icon: string | null = null, urgent = false) {
     if (urgent) {
       // boss and ending banners jump the queue

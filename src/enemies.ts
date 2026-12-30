@@ -188,9 +188,31 @@ export function makeChampion(sc: GameScene, e: Enemy) {
   if (e.aura) e.aura.setTint(0xff4d8d).setScale(e.def.r / 6);
 }
 
+/**
+ * The guard bosses come in a new order every run, so each one is tuned by the level it turns up on:
+ * 0 on level 1, up to 3 on level 4. The Warden and the Scrap King are always the same fight.
+ */
+export function bossRank(sc: GameScene, e: Enemy) {
+  return e.type === 'boss3' || e.type === 'king' ? 0 : Math.max(0, Math.min(3, sc.floor - 1));
+}
+/** How much health is left when a boss turns to its harder half: later guards turn sooner. */
+function rage(sc: GameScene, e: Enemy) {
+  return 0.5 + 0.07 * bossRank(sc, e);
+}
+
 export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   const pl = sc.player,
     fx = sc.fx;
+  if (e.hold! > 0) {
+    // its intro card is up: it waits out of sight
+    e.hold! -= dt;
+    if (e.hold! > 0) return;
+    e.live = true;
+    e.spr.setVisible(true);
+    e.shadow.setVisible(true);
+  }
+  // later guards rest less between their moves
+  if (e.def.boss && e.st === 'idle') e.timer -= dt * 0.13 * bossRank(sc, e);
   e.t += dt;
   if (e.flash > 0) e.flash -= dt;
   if (e.freezeImm > 0) e.freezeImm -= dt;
@@ -1089,7 +1111,7 @@ function copierAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
   const fx = sc.fx,
     pl = sc.player,
     hy = e.y - e.oy,
-    phase2 = e.hp < e.maxHp * 0.5,
+    phase2 = e.hp < e.maxHp * rage(sc, e),
     room = sc.activeRoom || sc.curRoom;
   if (phase2 && !e.enraged) {
     e.enraged = true;
@@ -1288,7 +1310,7 @@ function kingAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
   const fx = sc.fx,
     pl = sc.player,
     hy = e.y - e.oy,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';
@@ -1464,7 +1486,7 @@ function weldLine(sc: GameScene, e: Enemy, a: number, hot: boolean) {
 function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     fx.ring(e.x, e.y - e.oy, 6, 0xff4d8d, 600);
@@ -1651,7 +1673,7 @@ function welderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
 function stamperAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     fx.ring(e.x, e.y - e.oy, 6, 0xff4d8d, 600);
@@ -1977,7 +1999,7 @@ function bossIntro(sc: GameScene, e: Enemy) {
 // ---------- The Foreman ----------
 function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';
@@ -2126,7 +2148,7 @@ function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, d
 // ---------------------------------------------------------------- The Shredder: charges across the room
 function shredderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';
@@ -2291,7 +2313,7 @@ function shredderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
 function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';
@@ -2443,7 +2465,7 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
 function crucibleAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';
@@ -2598,7 +2620,7 @@ function crucibleAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
 function wardenAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, dy: number) {
   const fx = sc.fx,
     pl = sc.player,
-    phase2 = e.hp < e.maxHp * 0.5;
+    phase2 = e.hp < e.maxHp * rage(sc, e);
   if (phase2 && !e.enraged) {
     e.enraged = true;
     e.st = 'idle';

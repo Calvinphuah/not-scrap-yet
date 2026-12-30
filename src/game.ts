@@ -3324,7 +3324,24 @@ export class GameScene extends Phaser.Scene {
       this.bossHurt = false;
       sfx('boss');
       this.fx.shake(500, 0.008);
-      this.banner(e.def.name.toUpperCase(), e.def.title!, '#ff7aa8', null, true);
+      // its intro card. The boss stays out of sight, and cannot be hurt, until the card is gone.
+      const f = this.floor;
+      e.hold = 2.05;
+      e.live = false;
+      e.spr.setVisible(false);
+      e.shadow.setVisible(false);
+      if (this.ui)
+        this.ui.bossCard(
+          e.def.name,
+          e.def.title!,
+          f < STORY.goal
+            ? 'GUARD ' + f + ' OF ' + (STORY.goal - 1)
+            : f === STORY.goal
+              ? 'THE LAST DOOR'
+              : 'BELOW THE PIT',
+          e.def.frames[0],
+          ENEMY_TINT[e.type] || 0xff7aa8,
+        );
       this.waves = [];
       return;
     }
