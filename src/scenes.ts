@@ -93,6 +93,12 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({ targets: [bot, gun], y: '-=5', duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     if (crowned) {
       // nobody is shooting any more: the crown is on, and the others are up and about
+      // (so the gun is put away: held out, it looked as if it was pointed at them)
+      gun.setVisible(false);
+      bot.setFrame('bot_happy');
+      // (so the gun is put away: held out, it looked as if it was pointed at them)
+      gun.setVisible(false);
+      bot.setFrame('bot_happy');
       const crown = this.add.image(246, 266, 'atlas', 'crown').setScale(4).setAngle(-8);
       this.tweens.add({ targets: crown, y: '-=5', duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       [560, 660, 760, 860].forEach((x, i) => {

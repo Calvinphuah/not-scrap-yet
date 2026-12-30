@@ -206,12 +206,9 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   const pl = sc.player,
     fx = sc.fx;
   if (e.hold! > 0) {
-    // its intro card is up: it waits out of sight
+    // its intro card is up: it stands in the room and waits. Nothing can hurt it, and it hurts nobody.
     e.hold! -= dt;
-    if (e.hold! > 0) return;
-    e.live = true;
-    e.spr.setVisible(true);
-    e.shadow.setVisible(true);
+    if (e.hold! <= 0) e.live = true;
   }
   // later guards rest less between their moves
   if (e.def.boss && e.st === 'idle') e.timer -= dt * 0.13 * bossRank(sc, e);
@@ -276,7 +273,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
       sfx('eshoot');
     }
   }
-  if (e.def.boss && e.st === 'intro') bossIntro(sc, e);
+  if (e.def.boss && e.st === 'intro' && !(e.hold! > 0)) bossIntro(sc, e);
   if (e.crown) kingCrown(sc, e, dt); // it flies on even while he is stunned
 
   let mvx = 0,
@@ -289,7 +286,9 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
     dy = pl.y - e.y,
     dist = Math.hypot(dx, dy) || 1;
 
-  if (e.frozenT > 0) {
+  if (e.hold! > 0) {
+    // (waiting for its intro card)
+  } else if (e.frozenT > 0) {
     e.frozenT -= dt;
   } else if (e.bubbleT > 0 || (e.danceT > 0 && !e.def.boss)) {
     // floating or dancing: too busy to fight
@@ -1017,8 +1016,8 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
       sc.hitEnemy(e, 14 * pl.dmgMul, null, true);
       if (e.dead) return;
     }
-  } else if (e.type === 'snapper' && e.stun > 0) {
-    // a Snapper that is still getting up cannot bite yet
+  } else if ((e.type === 'snapper' && e.stun > 0) || e.hold! > 0) {
+    // a Snapper that is still getting up cannot bite yet, and neither can a boss during its intro
   } else if (e.frozenT <= 0 && e.bubbleT <= 0 && pl.vulnerable() && !e.air && (e.type !== 'snatch' || pl.scrap <= 0)) {
     const cx = pl.x - e.x,
       cy = pl.y - 6 - (e.y - e.oy),
@@ -2115,11 +2114,10 @@ function bossIntro(sc: GameScene, e: Enemy) {
   const tick = step !== e.introN; // true five times a second
   e.introN = step;
   switch (e.type) {
-    case 'boss': // The Foreman drops in from the gantry
+    case 'boss': // The Foreman is already there. It jumps and comes down hard
     case 'boss6': {
       // ...and so does the Stamper, harder
-      const fall = Math.max(0, 1 - t / 0.7);
-      e.air = 170 * fall * fall;
+      e.air = t < 0.7 ? (e.type === 'boss6' ? 70 : 46) * Math.sin((t / 0.7) * Math.PI) : 0;
       if (t >= 0.7 && t < 0.9 && tick) {
         e.air = 0;
         fx.ring(e.x, e.y - 2, e.type === 'boss6' ? 7 : 5, 0xffb060, 420);

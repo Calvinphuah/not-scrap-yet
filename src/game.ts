@@ -2611,6 +2611,26 @@ export class GameScene extends Phaser.Scene {
       }
     this.hid = null;
     this.secret = null;
+    // the doorway gets a shutter like any other, so an open wall is no way out of a fight
+    const from = this.level.rooms[this.crackRoom],
+      door = from ? from.doors.find((d) => d.to === r.id) : null;
+    if (from && door) {
+      const horiz = door.dir === 'n' || door.dir === 's',
+        shut = this.activeRoom === from;
+      for (const t of door.tiles) {
+        const spr = this.add
+          .image(t.x * TILE + 8, t.y * TILE + 8, 'atlas', horiz ? 'gate_h' : 'gate_v')
+          .setVisible(shut)
+          .setDepth(t.y * TILE + 12);
+        from.gates!.push({ spr, i: t.y * W + t.x });
+        if (shut) {
+          this.block[t.y * W + t.x] = 1;
+          spr.setScale(1, 0.1);
+          this.tweens.add({ targets: spr, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
+        }
+      }
+      if (shut) sfx('door');
+    }
     for (let y = y0 - 3; y <= y1 + 3; y++) for (let x = x0 - 3; x <= x1 + 3; x++) this.repaint!(x, y);
     this.addLamps!(r);
     for (const p of r.props) if (this.rng() < this.clutter) this.addProp(p.kind, p.x, p.y);
@@ -3444,23 +3464,25 @@ export class GameScene extends Phaser.Scene {
       this.bossHurt = false;
       sfx('boss');
       this.fx.shake(500, 0.008);
-      // its intro card. The boss stays out of sight, and cannot be hurt, until the card is gone.
+      // The boss is standing in the room when you walk in. A beat later its intro card comes up; until the card
+      // is gone it does not move and cannot be hurt.
       const f = this.floor;
-      e.hold = 3.05;
+      e.hold = 3.6;
       e.live = false;
-      e.spr.setVisible(false);
-      e.shadow.setVisible(false);
-      if (this.ui)
-        this.ui.bossCard(
-          e.def.name,
-          e.def.title!,
-          f < STORY.goal
-            ? 'GUARD ' + f + ' OF ' + (STORY.goal - 1)
-            : f === STORY.goal
-              ? 'THE LAST DOOR'
-              : 'BELOW THE PIT',
-          e.def.frames[0],
-          ENEMY_TINT[e.type] || 0xff7aa8,
+      const ui = this.ui;
+      if (ui)
+        this.time.delayedCall(550, () =>
+          ui.bossCard(
+            e.def.name,
+            e.def.title!,
+            f < STORY.goal
+              ? 'GUARD ' + f + ' OF ' + (STORY.goal - 1)
+              : f === STORY.goal
+                ? 'THE LAST DOOR'
+                : 'BELOW THE PIT',
+            e.def.frames[0],
+            ENEMY_TINT[e.type] || 0xff7aa8,
+          ),
         );
       this.waves = [];
       return;
