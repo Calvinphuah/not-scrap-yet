@@ -829,7 +829,7 @@ function gameBox(g: Ctx) {
   r(g, P.goldHi, 5, 1, 10, 3);
 }
 /** The lift: a 3-tile steel platform with a hazard border, railings, corner lamps and chevrons that light up. */
-function lift(g: Ctx, on: boolean, step: number) {
+function lift(g: Ctx, on: boolean, step: number, down = false) {
   // shadow, frame, deck
   r(g, P.dk, 1, 3, 46, 43);
   r(g, P.steel2, 2, 2, 44, 39);
@@ -845,15 +845,18 @@ function lift(g: Ctx, on: boolean, step: number) {
   r(g, P.dk3, 8, 10, 32, 23);
   r(g, on ? P.dk2 : P.dk, 9, 11, 30, 21);
   r(g, P.dk3, 9, 21, 30, 1);
-  // two chevrons pointing up: they take turns glowing while the lift is powered
+  // two chevrons pointing the way it goes: they take turns glowing while the lift is powered.
+  // The lift that goes back down is amber, and its arrows point down.
   const chevron = (top: number, c: string) => {
     for (let i = 0; i < 6; i++) {
-      r(g, c, 22 - i * 2, top + i, 3, 2);
-      r(g, c, 23 + i * 2, top + i, 3, 2);
+      const y = down ? top + 6 - i : top + i;
+      r(g, c, 22 - i * 2, y, 3, 2);
+      r(g, c, 23 + i * 2, y, 3, 2);
     }
   };
-  chevron(13, on ? (step === 0 ? P.white : P.cyan2) : P.steel2);
-  chevron(23, on ? (step === 1 ? P.white : P.cyan2) : P.steel2);
+  const dim = down ? P.amber2 : P.cyan2;
+  chevron(13, on ? (step === (down ? 1 : 0) ? P.white : dim) : P.steel2);
+  chevron(23, on ? (step === (down ? 0 : 1) ? P.white : dim) : P.steel2);
   // side railings
   r(g, P.cop3, 2, 8, 3, 28);
   r(g, P.cop, 2, 8, 2, 28);
@@ -868,13 +871,123 @@ function lift(g: Ctx, on: boolean, step: number) {
   ]) {
     r(g, P.cop3, x, y, 5, 7);
     r(g, P.cop, x, y, 5, 3);
-    r(g, on ? P.cyan : P.red, x + 1, y + 1, 3, 2);
+    r(g, on ? (down ? P.amber : P.cyan) : P.red, x + 1, y + 1, 3, 2);
     if (on) r(g, P.white, x + 2, y + 1, 1, 1);
   }
   // front edge, so the platform has some thickness
   r(g, P.steel2, 2, 40, 44, 2);
   r(g, P.dk, 2, 42, 44, 4);
   for (let i = 0; i < 11; i++) r(g, P.amber, 3 + i * 4, 43, 2, 2);
+}
+// ---- the Scrap King: a heap of old units with a crown on top ----
+function crown(g: Ctx, x: number, y: number) {
+  // 16 x 7: a band, three tall points and two short ones, one red stone
+  r(g, P.gold2, x, y + 4, 16, 3);
+  r(g, P.gold, x, y + 4, 16, 2);
+  r(g, P.goldHi, x + 1, y + 4, 6, 1);
+  for (const [px, h] of [
+    [0, 4],
+    [4, 2],
+    [7, 4],
+    [10, 2],
+    [14, 4],
+  ]) {
+    r(g, P.gold, x + px, y + 4 - h, 2, h);
+    r(g, P.goldHi, x + px, y + 4 - h, 1, 1);
+  }
+  r(g, P.red, x + 7, y + 5, 2, 1);
+}
+function king(g: Ctx, f: number, crowned: boolean) {
+  // the heap he sits in
+  r(g, P.dk3, 2, 37, 40, 9);
+  r(g, P.dk2, 4, 34, 36, 5);
+  r(g, P.dk, 7, 32, 30, 3);
+  r(g, P.cop3, 3, 40, 9, 5);
+  r(g, P.cop2, 3, 40, 9, 1);
+  r(g, P.steel2, 31, 41, 10, 4);
+  r(g, P.steel, 31, 41, 10, 1);
+  r(g, P.wood3, 15, 42, 13, 4);
+  r(g, P.wood2, 15, 42, 13, 1);
+  // two old casings half buried in it: their eyes are dark
+  r(g, P.cream3, 6, 35, 8, 5);
+  r(g, P.cream2, 6, 35, 8, 2);
+  r(g, P.dk3, 8, 37, 4, 2);
+  r(g, P.cream3, 31, 36, 7, 4);
+  r(g, P.cream2, 31, 36, 7, 1);
+  r(g, P.dk3, 33, 37, 3, 2);
+  // body: a boiler of patched plates
+  r(g, P.cop3, 9, 14, 26, 21);
+  r(g, P.cop2, 10, 14, 24, 9);
+  r(g, P.cop, 11, 14, 13, 2);
+  r(g, 'rgba(8,14,22,0.3)', 28, 15, 7, 20);
+  r(g, 'rgba(255,255,255,0.1)', 10, 16, 2, 16);
+  // patches, each from a different unit
+  r(g, P.steel2, 12, 25, 8, 7);
+  r(g, P.steel, 12, 25, 8, 1);
+  r(g, P.olive2, 23, 27, 9, 6);
+  r(g, P.olive, 23, 27, 9, 1);
+  r(g, P.cream3, 21, 19, 6, 5);
+  r(g, P.cream2, 21, 19, 6, 1);
+  [
+    [13, 26],
+    [18, 30],
+    [24, 28],
+    [30, 31],
+    [22, 20],
+    [25, 22],
+  ].forEach(([x, y]) => r(g, P.copHi, x, y, 1, 1));
+  // furnace mouth: it glows
+  r(g, P.dk3, 14, 33, 16, 2);
+  for (let i = 0; i < 5; i++) r(g, f ? P.fireHi : P.fire, 15 + i * 3, 33, 2, 1);
+  // left arm: a crane claw
+  r(g, P.dk, 3, 16 + f, 8, 5);
+  r(g, P.steel2, 1, 20 + f, 5, 10);
+  r(g, P.steel, 1, 20 + f, 2, 10);
+  r(g, P.dk3, 0, 30 + f, 2, 4);
+  r(g, P.dk3, 5, 30 + f, 2, 4);
+  // right arm: thin and cream, taken from a unit like you
+  r(g, P.dk, 33, 17 - f, 8, 5);
+  r(g, P.cream2, 38, 21 - f, 5, 9);
+  r(g, P.cream, 38, 21 - f, 2, 9);
+  r(g, P.cop, 38, 30 - f, 5, 3);
+  // head: wide and low. One amber eye; the other is long dead
+  r(g, P.dk2, 13, 6, 18, 9);
+  r(g, P.dk, 14, 6, 16, 2);
+  r(g, P.dk3, 15, 8, 14, 5);
+  disc(g, P.amber2, 19.5, 10.5, 2.6);
+  disc(g, f ? P.goldHi : P.amber, 19.5, 10.5, 1.5);
+  r(g, P.red2, 24, 10, 4, 1);
+  for (let i = 0; i < 5; i++) r(g, P.steel2, 16 + i * 3, 13, 2, 2);
+  if (crowned) crown(g, 14, 0);
+  else {
+    // without the crown: bare wires where it sat
+    r(g, P.cop2, 17, 5, 1, 1);
+    r(g, P.cop2, 22, 4, 1, 2);
+    r(g, P.cop2, 26, 5, 1, 1);
+  }
+}
+function throne(g: Ctx) {
+  // a seat welded from plates, on a low heap
+  r(g, P.dk3, 0, 34, 34, 8);
+  r(g, P.dk2, 3, 31, 28, 4);
+  r(g, P.cop3, 6, 2, 22, 30);
+  r(g, P.cop2, 7, 2, 20, 12);
+  r(g, P.cop, 8, 2, 10, 2);
+  r(g, 'rgba(8,14,22,0.3)', 23, 3, 5, 28);
+  r(g, P.gold2, 6, 0, 4, 4);
+  r(g, P.gold, 6, 0, 3, 2);
+  r(g, P.gold2, 24, 0, 4, 4);
+  r(g, P.gold, 24, 0, 3, 2);
+  r(g, P.gold2, 15, 4, 4, 4);
+  r(g, P.goldHi, 16, 5, 2, 2);
+  // seat and arm rests
+  r(g, P.red2, 9, 22, 16, 7);
+  r(g, P.red, 9, 22, 16, 2);
+  r(g, P.steel2, 3, 18, 6, 14);
+  r(g, P.steel, 3, 18, 6, 2);
+  r(g, P.steel2, 25, 18, 6, 14);
+  r(g, P.steel, 25, 18, 6, 2);
+  r(g, P.dk, 9, 29, 16, 4);
 }
 function lamp(g: Ctx) {
   r(g, P.cop2, 2, 0, 3, 2);
@@ -1602,6 +1715,40 @@ export function buildArt(scene: Phaser.Scene) {
   botFrame('bot1', 'stepA', 0);
   botFrame('bot2', 'squat', 1);
   botFrame('bot3', 'stepB', 0);
+  // the scrapped units of the Scrapyard are the same model as you, only dull: slumped with dark eyes,
+  // then with their eyes lit, then on their feet with both arms in the air
+  const DULL: Remap = { w: 'C', c: 'C', C: 'e', e: 'E', y: 's', o: 'O', p: 'O', a: 'D', A: 'D' };
+  const AWAKE: Remap = { ...DULL, a: 'a', A: 'A', y: 'y' };
+  // no two are quite alike: `kind` a is whole, b has lost its antenna, c has one dead eye
+  const huskFrame = (name: string, lit: boolean, up: boolean, kind: string) =>
+    s.add(name, 17, 17, (g) => {
+      const legs = BOT.legs[up ? 'stand' : 'squat'],
+        re = lit ? AWAKE : DULL;
+      // standing, the arms leave the sides of the body and go up in a V, hands above the head
+      let body = up ? BOT.body.map((row, y) => (y >= 11 && y <= 13 ? row.replace(/[Ds]/g, '.') : row)) : BOT.body;
+      if (kind === 'b') body = body.map((row, y) => (y < 2 ? '.............' : row));
+      if (kind === 'c') body = body.map((row, y) => (y === 6 || y === 7 ? row.replace(/a[aA]/, 'KK') : row));
+      pm(g, legs, 2, BOT.h - legs.length, re);
+      pm(g, body, 2, up ? 0 : 2, re);
+      if (!up) return;
+      for (const side of [0, 1]) {
+        const at = (x: number) => (side ? 16 - x : x);
+        [
+          [3, 11],
+          [2, 10],
+          [1, 9],
+          [1, 8],
+          [0, 7],
+          [0, 6],
+        ].forEach(([x, y]) => r(g, P.dk, at(x), y, 1, 1));
+        r(g, P.steel, at(0), 4, 1, 2);
+      }
+    });
+  for (const kind of 'abc') {
+    huskFrame('husk0' + kind, false, false, kind);
+    huskFrame('husk1' + kind, true, false, kind);
+    huskFrame('husk2' + kind, true, true, kind);
+  }
   let mark = ROLL_MARK;
   for (let f = 0; f < 4; f++) {
     const m = mark;
@@ -1795,6 +1942,15 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('target0', 16, 19, (g) => target(g, false), P.out, true);
   s.add('target1', 16, 19, (g) => target(g, true), P.out, true);
   s.add('game_box', 20, 22, gameBox, P.out, true);
+  s.add('liftd_off', 48, 46, (g) => lift(g, false, 0, true), P.out, true);
+  s.add('liftd_on', 48, 46, (g) => lift(g, true, 0, true), P.out, true);
+  s.add('liftd_on2', 48, 46, (g) => lift(g, true, 1, true), P.out, true);
+  s.add('king0', 44, 46, (g) => king(g, 0, true), P.out, true);
+  s.add('king1', 44, 46, (g) => king(g, 1, true), P.out, true);
+  s.add('kingb0', 44, 46, (g) => king(g, 0, false), P.out, true);
+  s.add('kingb1', 44, 46, (g) => king(g, 1, false), P.out, true);
+  s.add('crown', 16, 7, (g) => crown(g, 0, 0), P.out);
+  s.add('throne', 34, 42, (g) => throne(g), P.out, true);
   s.add('lift_off', 48, 46, (g) => lift(g, false, 0), P.out, true);
   s.add('lift_on', 48, 46, (g) => lift(g, true, 0), P.out, true);
   s.add('lift_on2', 48, 46, (g) => lift(g, true, 1), P.out, true);

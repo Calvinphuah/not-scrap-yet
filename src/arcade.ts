@@ -33,6 +33,9 @@ export interface Play {
   /** Target Range: what the guns held before, given back afterwards */
   ammo: { gun: { clip: number; ammo: number; out?: boolean }; clip: number; ammo: number }[];
   scrap: number;
+  /** Target Range: the gun you held before the round, and the firing line you must stay behind */
+  gunWas: number;
+  line: number;
   done: (prize: RarityId | null) => void;
 }
 
@@ -557,16 +560,23 @@ function begin(sc: GameScene, r: Room, kind: Play['kind'], secs: number, done: P
     gap: 0,
     ammo: pl.guns.map((gun) => ({ gun, clip: gun.clip, ammo: gun.ammo })),
     scrap: pl.scrap,
+    gunWas: pl.cur,
+    line: (r.my + 3) * TILE - 4,
     done,
   };
   if (sc.tester && kind === 'press') sc.tester.setFrame('tester1');
   sc.toast('');
-  // full guns for everyone: what they held before comes back at the end
-  if (kind === 'range')
+  // the same for everyone: the Sparkplug, which never needs a reload here, from behind the line.
+  // What you held, and the ammo in it, comes back at the end.
+  if (kind === 'range') {
     for (const gun of pl.guns) {
       gun.ammo = GUNS[gun.id].ammo;
       if (!gun.out) gun.clip = pl.clipSize(gun.id);
     }
+    const plug = pl.guns.findIndex((gun) => gun.id === 'sparkplug');
+    if (plug >= 0) pl.switchTo(plug, true);
+    sc.toast('Stay behind the line.  Range gun: no reloading', GAMES.range.color);
+  }
 }
 function end(sc: GameScene, prize: RarityId | null) {
   const p = sc.play!,
@@ -574,6 +584,7 @@ function end(sc: GameScene, prize: RarityId | null) {
   for (const e of sc.enemies) if (!e.dead && e.type === 'target') dropTarget(e);
   sc.bullets.clearEnemy(pl.x, pl.y, 99999);
   if (p.kind === 'range') {
+    pl.switchTo(p.gunWas, true);
     // the ammo was on the house
     for (const a of p.ammo) {
       if (!a.gun.out) a.gun.clip = a.clip;
@@ -601,6 +612,17 @@ export function updateArcade(sc: GameScene, dt: number) {
   if (sc.claw) updateClaw(sc, sc.claw, dt);
   const p = sc.play;
   if (!p || sc.over) return;
+  if (p.kind === 'range') {
+    // nobody walks up to the targets, and the range gun never runs dry
+    const pl = sc.player,
+      gun = pl.gun;
+    if (pl.y < p.line) {
+      pl.y = p.line;
+      if (pl.vy < 0) pl.vy = 0;
+    }
+    if (!gun.out) gun.clip = pl.clipSize(gun.id);
+    pl.reloadT = 0;
+  }
   if (p.wait > 0) {
     const a = Math.ceil(p.wait / 0.8);
     p.wait -= dt;

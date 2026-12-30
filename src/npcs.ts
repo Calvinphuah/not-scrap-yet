@@ -62,33 +62,53 @@ export function showVisitor(sc: GameScene, r: Room) {
   sc.tweens.add({ targets: spr, scaleY: 0.95, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   sc.time.delayedCall(900, () => sc.toast(def.hello, def.color));
   const say = (line: string) => {
-    sc.toast(def.name.charAt(0) + def.name.slice(1).toLowerCase() + ': "' + line + '"', def.color);
+    // (each word gets its capital back: it used to say "Sgt. clamp")
+    const name = def.name.toLowerCase().replace(/(^|\s)[a-z]/g, (ch) => ch.toUpperCase());
+    sc.toast(name + ': "' + line + '"', def.color);
     sc.tweens.add({ targets: spr, y: y - 3, duration: 90, yoyo: true });
   };
   const deny = (line: string) => {
     say(line);
     sfx('deny');
   };
-  let used = 0;
+  let used = 0,
+    talk = 0;
   const base = { x, y: y - 8, r: 22, color: def.color };
 
   if (id === 'clamp') {
     // a dare: the next room without a scratch
     sc.addInteract({
       ...base,
+      // once the dare is over he stops offering it: he talks about how it went. A lost dare gets one more try.
       label: () =>
-        sc.dare && sc.dare.state !== 'lost'
+        (sc.dare && sc.dare.state !== 'lost') || sc.dareLast === 'won' || used >= 2
           ? 'Talk to Sgt. Clamp'
-          : used >= 3
-            ? 'Talk to Sgt. Clamp'
+          : sc.dareLast === 'lost'
+            ? 'Ask Sgt. Clamp for one more try'
             : 'Take the dare: clear the next room without a scratch',
       use: () => {
+        const pick = (lines: string[]) => say(lines[talk++ % lines.length]);
         if (sc.dare && sc.dare.state !== 'lost') return say('The dare is on. Next room. Not a scratch.');
-        if (used >= 3) return say('Three tries is plenty. Dismissed.');
+        if (sc.dareLast === 'won')
+          return pick([
+            'Not a scratch. I have seen worse. Most of them, in fact.',
+            'Clean work. Do not let it go to your head.',
+            'You earned that chest. Now earn the next room.',
+          ]);
+        if (used >= 2)
+          return pick([
+            'Two tries is plenty. Dismissed.',
+            'You got hit. It happens. To you, mostly.',
+            'Keep moving next time. Standing still is how you get scrapped.',
+          ]);
         used++;
         sc.dare = { state: 'set' };
         sfx('whistle');
-        say('Next room, not one scratch, and a chest is yours. Move!');
+        say(
+          sc.dareLast === 'lost'
+            ? 'One more. Not a scratch this time. Move!'
+            : 'Next room, not one scratch, and a chest is yours. Move!',
+        );
       },
     });
   } else if (id === 'rust') {
@@ -200,6 +220,7 @@ export function dareStart(sc: GameScene) {
 export function dareHit(sc: GameScene) {
   if (sc.dare && sc.dare.state === 'live') {
     sc.dare.state = 'lost';
+    sc.dareLast = 'lost';
     sc.toast('Dare lost. Sgt. Clamp will hear of this.', '#ff7a8a');
   }
 }
@@ -208,6 +229,7 @@ export function dareEnd(sc: GameScene, r: Room, x: number, y: number) {
   if (!d || d.state === 'set') return;
   sc.dare = null;
   if (d.state !== 'live') return;
+  sc.dareLast = 'won';
   sfx('legendary');
   sc.banner('DARE WON', 'Not a scratch. Sgt. Clamp sends a chest.', '#b4c065');
   if (r.type === 'boss') sc.spawnChest(x, y - 36, 'epic', true);

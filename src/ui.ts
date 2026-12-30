@@ -22,6 +22,8 @@ import {
   RANGE_PRIZES,
   rangePrize,
   pressPrize,
+  STORY,
+  levelName,
 } from './data.js';
 import { SYMBOLS, cursorCss } from './art.js';
 import { sfx, isMuted, initAudio, setVolume, getVolume, VOL_NAMES, setMusic, getMusic, setIntensity } from './audio.js';
@@ -46,6 +48,7 @@ import {
 } from './keys.js';
 import { ptext, panel, logoTexture } from './ptext.js';
 import { playEscape } from './escape.js';
+import { playThrone } from './throne.js';
 import type { PText, PTextOptions } from './ptext.js';
 import { fitCamera, grid, setSharp, sharpOn } from './res.js';
 import type { Action } from './keys.js';
@@ -1560,6 +1563,14 @@ export class UIScene extends Phaser.Scene {
     );
     logoTexture(
       this,
+      'logo_king',
+      'CROWNED',
+      6,
+      ['#fff6c8', '#ffe79a', '#ffd76a', '#ffc93c', '#f0a82a', '#c98a1e', '#8a5a12'],
+      ['#fffbe6', '#4a300a', '#6e4a10'],
+    );
+    logoTexture(
+      this,
       'logo_over',
       'RECYCLED',
       6,
@@ -1595,8 +1606,18 @@ export class UIScene extends Phaser.Scene {
     this.overC = c;
   }
   /** The win: the robot runs out of the gate, then the end screen comes up. */
-  showEscape() {
+  showEscape(throne = false) {
     if (this.paused) this.setPaused(false);
+    if (throne) {
+      this.skipEscape = playThrone(this, {
+        unit: this.g.unit,
+        done: () => {
+          this.skipEscape = null;
+          this.showGameOver(true);
+        },
+      });
+      return;
+    }
     const have = this.g.player.items;
     this.skipEscape = playEscape(this, {
       unit: this.g.unit,
@@ -1620,13 +1641,16 @@ export class UIScene extends Phaser.Scene {
     const mm = Math.floor(s.time / 60),
       ss = String(Math.floor(s.time % 60)).padStart(2, '0');
     const u = (n: number) => 'Unit ' + String(n).padStart(2, '0');
-    this.overLogo.setTexture(win ? 'logo_win' : 'logo_over');
+    const king = win && this.g.floor > STORY.goal;
+    this.overLogo.setTexture(king ? 'logo_king' : win ? 'logo_win' : 'logo_over');
     this.overLine.setText(
-      win
-        ? u(this.g.unit) +
+      king
+        ? u(this.g.unit) + ' went back down, beat the Scrap King and woke the units he kept.'
+        : win
+          ? u(this.g.unit) +
             ' beat the Warden and walked out the front gate' +
             (s.freed ? ', with ' + s.freed + (s.freed > 1 ? ' others' : ' other') + ' it set free.' : '.')
-        : u(this.g.unit) + ' goes back in the furnace.  ' + u(this.g.unit + 1) + ' is on the belt.',
+          : u(this.g.unit) + ' goes back in the furnace.  ' + u(this.g.unit + 1) + ' is on the belt.',
     );
     this.overHint.setText(win ? 'CLICK OR PRESS ENTER TO PLAY AGAIN' : 'CLICK OR PRESS ENTER TO TRY AGAIN');
     [this.g.floor, s.kills, s.rooms, s.chests, pl.combos.size, mm + ':' + ss].forEach((v, i) =>
@@ -2125,7 +2149,7 @@ export class UIScene extends Phaser.Scene {
     }
     if (c.floor !== g.floor) {
       c.floor = g.floor;
-      this.levelT.setText('UNIT ' + String(g.unit).padStart(2, '0') + '  ·  LEVEL ' + g.floor + ' / 5');
+      this.levelT.setText('UNIT ' + String(g.unit).padStart(2, '0') + '  ·  ' + levelName(g.floor));
     }
     const goal = g.goalText();
     if (c.goal !== goal) {

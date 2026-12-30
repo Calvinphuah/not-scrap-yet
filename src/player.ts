@@ -819,6 +819,7 @@ export class Player {
 
   switchTo(i: number, quiet?: boolean) {
     if (i < 0 || i >= this.guns.length || i === this.cur) return;
+    if (!quiet && this.scene.play && this.scene.play.kind === 'range') return; // one gun on the Target Range
     if (!quiet && this.combos.has('juggler') && !this.gun.out && this.gun.ammo > 0) {
       // Juggler: the gun you put away fills its clip
       const g = this.gun,
@@ -1190,6 +1191,12 @@ export class Player {
   useEmp() {
     const sc = this.scene;
     if (this.emps <= 0) {
+      sfx('deny');
+      return;
+    }
+    if (sc.play && sc.play.kind === 'press') {
+      // the Stress Test is about dodging: wiping its shots away would be a free win
+      sc.toast('No EMPs in the Stress Test', '#ff7aa8');
       sfx('deny');
       return;
     }

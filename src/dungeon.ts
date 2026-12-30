@@ -35,7 +35,8 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
   let cells!: Map<string, Cell>, path!: Cell[];
 
   // Main path: start -> combat rooms -> boss.
-  const pathLen = Math.min(4 + Math.floor((floorNum + 1) / 2), 7);
+  // (the Scrapyard, below the pit, is short: you come to it at the end of a whole run)
+  const pathLen = floorNum > 5 ? 5 : Math.min(4 + Math.floor((floorNum + 1) / 2), 7);
   for (let tries = 0; tries < 200; tries++) {
     cells = new Map();
     path = [];

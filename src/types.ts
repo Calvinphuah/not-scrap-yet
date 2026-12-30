@@ -436,6 +436,10 @@ export interface Enemy {
   rage?: boolean;
   enraged?: boolean;
   lastStand?: boolean;
+  /** the Scrap King while his crown is in the air */
+  bare?: boolean;
+  crown?: { x: number; y: number; a: number; t: number; reach: number; hit: boolean; burst: boolean } | null;
+  crownSpr?: Phaser.GameObjects.Image | null;
   form2?: boolean;
   ringT?: number;
   spiralA?: number;

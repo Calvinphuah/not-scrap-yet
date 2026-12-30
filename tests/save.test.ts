@@ -46,6 +46,14 @@ describe('saved runs', () => {
     expect(checkRun(bad)).toBeNull();
   });
 
+  it('accepts a run in the Scrapyard, the level below the pit', () => {
+    const s = sample();
+    s.floor = 6;
+    expect(checkRun(s)!.floor).toBe(6);
+    s.floor = 7;
+    expect(checkRun(s)).toBeNull();
+  });
+
   it('accepts a run the game wrote, and gives endless guns their ammo back', () => {
     const run = checkRun(sample());
     expect(run).not.toBeNull();

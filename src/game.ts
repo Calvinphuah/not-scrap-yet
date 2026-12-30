@@ -37,6 +37,7 @@ import { endMech, updateCopies, updateMice } from './gadgets.js';
 import type { Copy, Mouse } from './gadgets.js';
 import { fitCamera } from './res.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
+import { HUSK_TINTS } from './throne.js';
 import type { Dare } from './npcs.js';
 import { moveTarget, setupArcade, strike, targetDown, updateArcade } from './arcade.js';
 import type { Claw, Play } from './arcade.js';
@@ -178,6 +179,8 @@ export class GameScene extends Phaser.Scene {
   laserG!: Phaser.GameObjects.Graphics;
   /** Sgt. Clamp's dare, if one is on */
   dare!: Dare | null;
+  /** how the last dare on this level went, for what Sgt. Clamp says afterwards */
+  dareLast: 'won' | 'lost' | null = null;
   fx!: FX;
   crateLuck!: number;
   clutter!: number;
@@ -193,6 +196,10 @@ export class GameScene extends Phaser.Scene {
   bossHurt!: boolean;
   /** the lift has power and can be ridden */
   liftReady!: boolean;
+  /** you had already escaped before this run: the lift at the front gate can also go back down */
+  wonBefore = false;
+  /** the scrapped units lying about in the Scrapyard */
+  husks: { spr: Phaser.GameObjects.Image; boss: boolean; kind: string }[] = [];
   ice!: Uint8Array;
   /** seconds until the run is next written to the browser's storage */
   keepT!: number;
@@ -331,6 +338,7 @@ export class GameScene extends Phaser.Scene {
     this.play = null;
     this.gamePick = pickGame(this.rng, this.games);
     this.dare = null;
+    this.dareLast = null;
     this.shopTags = [];
     this.bossHurt = false;
     this.batteryUsed = false;
@@ -399,6 +407,14 @@ export class GameScene extends Phaser.Scene {
     this.drawPits();
     this.drawIce();
     this.populate();
+    this.wonBefore = false;
+    try {
+      this.wonBefore = !this.creative && !!localStorage.getItem('scrapvault.won');
+    } catch {
+      /* storage may be off */
+    }
+    this.husks = [];
+    if (this.floor > STORY.goal && !this.creative) this.layHusks();
     if (this.player.items.includes('floorplan')) this.revealAll();
 
     const cam = this.cameras.main;
@@ -412,7 +428,7 @@ export class GameScene extends Phaser.Scene {
     // you arrive on the lift you rode up (level 1 starts in the pit, with no lift)
     if (this.floor > 1) {
       const pl = this.player;
-      this.add.image(pl.x, pl.y - 4, 'atlas', 'lift_off').setDepth(D.DECAL + 1);
+      this.add.image(pl.x, pl.y - 4, 'atlas', this.floor > STORY.goal ? 'liftd_off' : 'lift_off').setDepth(D.DECAL + 1);
       this.fx.dustAt(pl.x, pl.y + 12, 4);
     }
 
@@ -430,11 +446,16 @@ export class GameScene extends Phaser.Scene {
         );
       else
         this.banner(
-          'LEVEL ' + this.floor + '  ·  ' + pick(STORY.floors),
-          this.theme.note || 'The Spark: ' + pick(STORY.radio),
+          (this.floor > STORY.goal ? '' : 'LEVEL ' + this.floor + '  ·  ') + pick(STORY.floors),
+          'The Spark: ' + pick(STORY.radio),
           '#f5b680',
         );
       if (this.shift) this.toast(this.shift.name + ':  ' + this.shift.desc, '#ffd866');
+      // the story goes in the banner. What the level does to you comes after it, as a short note.
+      // (On level 1 that note is the Spark's first call.)
+      const after = this.floor === 1 ? 'The Spark: ' + STORY.radio[0] : this.theme.note;
+      if (after && !this.creative)
+        this.time.delayedCall(this.shift ? 4300 : 3000, () => !this.over && this.toast(after, '#f5b680'));
     });
   }
   is(id: string) {
@@ -2023,7 +2044,11 @@ export class GameScene extends Phaser.Scene {
       tint = ENEMY_TINT[e.type],
       fx = this.fx;
     if (e.def.boss) e.spr.destroy();
-    else {
+    if (e.crownSpr) {
+      e.crownSpr.destroy();
+      e.crownSpr = null;
+      e.crown = null;
+    } else {
       // a quick white pop, not an instant vanish
       const sp = e.spr;
       sp.setTintFill(0xffffff);
@@ -2216,7 +2241,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.flash(300, 255, 120, 160);
     this.fx.shake(500, 0.014);
     sfx('boss');
-    this.banner('THE WARDEN, UNBOUND', 'It tears off its locks. This is the real fight.', '#ff7aa8', null, true);
+    this.banner('THE WARDEN, UNBOUND', 'It tears off its own locks.', '#ff7aa8', null, true);
   }
 
   bossDeath(e: Enemy) {
@@ -2252,6 +2277,16 @@ export class GameScene extends Phaser.Scene {
         } catch (err) {
           /* storage may be off */
         }
+        if (this.wonBefore)
+          this.time.delayedCall(5200, () => !this.over && this.toast('The Spark: ' + STORY.downHint, '#ffd866'));
+      } else if (this.floor > STORY.goal && e.type === 'king') {
+        this.banner(STORY.kingWin[0], STORY.kingWin[1], '#ffd866', null, true);
+        try {
+          if (!this.creative) localStorage.setItem('scrapvault.king', '1');
+        } catch (err) {
+          /* storage may be off */
+        }
+        this.wakeHusks();
       } else
         this.banner(
           e.def.dead!,
@@ -2845,7 +2880,7 @@ export class GameScene extends Phaser.Scene {
     saveRun(this.floor, { ...this.runCarry(), met: this.met, games: this.games });
   }
   // you beat the Warden and climbed out: the run ends here, with the summary screen
-  winRun() {
+  winRun(throne = false) {
     if (this.over || this.leaving) return;
     this.over = true;
     setIntensity(0);
@@ -2857,7 +2892,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.flash(500, 255, 240, 220);
     this.time.delayedCall(700, () => {
       const u = this.ui;
-      if (u) u.showEscape();
+      if (u) u.showEscape(throne);
     });
   }
 
@@ -3169,7 +3204,8 @@ export class GameScene extends Phaser.Scene {
     // now and then one enemy in a wave is an elite
     const el =
       (this.floor >= 2 || r.depth >= 3) &&
-      Math.random() < Math.min(0.7, (0.14 + 0.07 * this.floor) * (this.theme.kind === 'core' ? 1.7 : 1))
+      Math.random() <
+        Math.min(0.7, (0.14 + 0.07 * this.floor) * (this.theme.kind === 'core' || this.floor > STORY.goal ? 1.7 : 1))
         ? Math.floor(Math.random() * list.length)
         : -1;
     list.forEach((t, i) => {
@@ -3256,7 +3292,12 @@ export class GameScene extends Phaser.Scene {
           this.banner('FLAWLESS', 'Not a scratch. +1 heart container.', '#9af0c8', 'h_full');
         });
       }
-      this.spawnLift(spot.x + 60, spot.y);
+      if (this.floor > STORY.goal) this.spawnThrone(spot.x + 60, spot.y);
+      else {
+        this.spawnLift(spot.x + 60, spot.y);
+        // escaped before? Then a second lift goes back down, for the ones still in the yard
+        if (this.floor === STORY.goal && this.wonBefore) this.spawnLift(spot.x + 124, spot.y, true);
+      }
       return;
     }
     this.toast('ROOM CLEAR', '#9af0c8');
@@ -3822,8 +3863,9 @@ export class GameScene extends Phaser.Scene {
     const disc = () => (this.player.items.includes('coupon') ? 0.75 : 1) * (this.is('sale') ? 0.7 : 1);
     const up = 1 + 0.1 * (this.floor - 1);
     const upCost = (g: GunSlot) => Math.round((28 + 22 * (g.lvl || 0)) * up * disc());
+    // (they stand between the shelves: right under one, they covered its price)
     station(
-      -6,
+      -4.5,
       'it_toolbelt',
       'UPGRADE',
       0x7ef4ff,
@@ -3865,7 +3907,7 @@ export class GameScene extends Phaser.Scene {
     const sellValue = (g: GunSlot) =>
       ((({ common: 8, rare: 14, epic: 24, legendary: 45 }) as ByRarity)[GUNS[g.id].rarity] || 0) + 8 * (g.lvl || 0);
     station(
-      6,
+      4.5,
       'scrap_ic',
       'SELL',
       0xffc93c,
@@ -4116,10 +4158,12 @@ export class GameScene extends Phaser.Scene {
 
   // ---------- exit ----------
   /** The lift rises out of the floor once the boss is beaten. On the last level it is the way out. */
-  spawnLift(x: number, y: number) {
+  spawnLift(x: number, y: number, down = false) {
     const last = this.floor >= STORY.goal;
+    const F = down ? 'liftd_' : 'lift_',
+      glow = down ? 0xffb040 : 0x7ef4ff;
     const spr = this.add
-      .image(x, y, 'atlas', 'lift_off')
+      .image(x, y, 'atlas', F + 'off')
       .setDepth(D.DECAL + 1)
       .setScale(1, 0.1)
       .setAlpha(0);
@@ -4128,21 +4172,21 @@ export class GameScene extends Phaser.Scene {
     const beam = this.add
       .image(x, y - 26, 'glow')
       .setBlendMode('ADD')
-      .setTint(0x7ef4ff)
+      .setTint(glow)
       .setScale(1.5, 4.2)
       .setAlpha(0)
       .setDepth(D.POOL);
     const pool = this.add
       .image(x, y, 'glow')
       .setBlendMode('ADD')
-      .setTint(0x7ef4ff)
+      .setTint(glow)
       .setScale(3)
       .setAlpha(0)
       .setDepth(D.POOL);
     this.time.delayedCall(900, () => {
       this.liftReady = true;
       sfx('open');
-      this.fx.ring(x, y, 3.4, 0x7ef4ff, 450);
+      this.fx.ring(x, y, 3.4, glow, 450);
       // the chevrons run upwards while the lift waits
       let step = 0;
       this.time.addEvent({
@@ -4151,40 +4195,116 @@ export class GameScene extends Phaser.Scene {
         callback: () => {
           if (this.leaving) return;
           step ^= 1;
-          spr.setFrame(step ? 'lift_on2' : 'lift_on');
+          spr.setFrame(F + (step ? 'on2' : 'on'));
         },
       });
-      spr.setFrame('lift_on');
+      spr.setFrame(F + 'on');
       this.tweens.add({ targets: beam, alpha: 0.22, duration: 400 });
       this.tweens.add({ targets: pool, alpha: 0.26, duration: 400 });
       const left = STORY.goal - this.floor;
-      this.toast(
-        last
-          ? 'The front gate is open.  Step on the lift to leave'
-          : 'Lift powered.  ' + left + (left === 1 ? ' level' : ' levels') + ' to the front gate',
-        '#7ef4ff',
-      );
+      if (!down)
+        this.toast(
+          last
+            ? this.wonBefore
+              ? 'The front gate is open.  The amber lift goes back down'
+              : 'The front gate is open.  Step on the lift to leave'
+            : 'Lift powered.  ' + left + (left === 1 ? ' level' : ' levels') + ' to the front gate',
+          '#7ef4ff',
+        );
     });
     this.addInteract({
       x,
       y: y - 2,
       r: 26,
-      color: '#7ef4ff',
+      color: down ? '#ffd866' : '#7ef4ff',
       label: () =>
         !this.liftReady
           ? 'The lift is powering up…'
-          : last
-            ? 'Leave through the front gate'
-            : 'Ride the lift up to Level ' + (this.floor + 1),
+          : down
+            ? 'Go back down, for the others'
+            : last
+              ? 'Leave through the front gate'
+              : 'Ride the lift up to Level ' + (this.floor + 1),
       use: () => {
         if (!this.liftReady) return;
-        if (last) this.winRun();
+        if (down) this.rideLift(spr, beam, true);
+        else if (last) this.winRun();
         else this.rideLift(spr, beam);
       },
     });
   }
+  /** The King's seat, once he is out of it. Sitting down ends the run. */
+  spawnThrone(x: number, y: number) {
+    const spr = this.add
+      .image(x, y - 14, 'atlas', 'throne')
+      .setDepth(y - 6)
+      .setAlpha(0);
+    this.tweens.add({ targets: spr, alpha: 1, y: y - 18, duration: 600, ease: 'Quad.easeOut' });
+    this.add
+      .image(x, y - 14, 'glow')
+      .setBlendMode('ADD')
+      .setTint(0xffc93c)
+      .setScale(2.6)
+      .setAlpha(0.22)
+      .setDepth(D.POOL);
+    this.fx.dustAt(x, y + 4, 4);
+    this.time.delayedCall(900, () => {
+      this.liftReady = true;
+      this.fx.ring(x, y - 14, 3.4, 0xffc93c, 450);
+      this.toast('The throne is empty', '#ffd866');
+    });
+    this.addInteract({
+      x,
+      y: y + 2,
+      r: 28,
+      color: '#ffd866',
+      label: () => (this.liftReady ? 'Take the throne' : '…'),
+      use: () => this.liftReady && this.winRun(true),
+    });
+  }
+  /** Scrapped units lie about the Scrapyard, against the back walls. Most of all in the King's room. */
+  layHusks() {
+    for (const r of this.level.rooms) {
+      if (r.type === 'start') continue;
+      const boss = r.type === 'boss';
+      let want = boss ? 14 : 3 + Math.floor(Math.random() * 3);
+      for (let tries = 0; tries < 120 && want > 0; tries++) {
+        // against the back wall mostly. In the King's room they lie all round him, where you can see them wake.
+        const tx = r.x + 1 + Math.floor(Math.random() * (r.w - 2)),
+          ty = r.y + (!boss && Math.random() < 0.7 ? 0 : Math.floor(Math.random() * r.h));
+        const i = ty * this.W + tx;
+        if (this.solidTile(tx, ty) || this.pit[i] || Math.abs(tx - r.mx) <= 1 || Math.abs(ty - r.my) <= 1) continue;
+        if (boss && (Math.hypot(tx - r.mx, ty - r.my) < 4 || Math.hypot(tx - r.mx, ty - r.my) > 11)) continue;
+        const x = (tx + 0.5) * TILE + (Math.random() - 0.5) * 6,
+          y = (ty + 0.5) * TILE + 2;
+        if (this.husks.some((h) => Math.abs(h.spr.x - x) < 14 && Math.abs(h.spr.y - (y - 9)) < 10)) continue;
+        const kind = 'aabc'[Math.floor(Math.random() * 4)];
+        const spr = this.add
+          .image(x, y - 9, 'atlas', 'husk0' + kind)
+          .setDepth(y - 8)
+          .setFlipX(Math.random() < 0.5)
+          .setTint(HUSK_TINTS[Math.floor(Math.random() * HUSK_TINTS.length)]);
+        this.husks.push({ spr, boss, kind });
+        want--;
+      }
+    }
+  }
+  /** The King is down: the units he kept light up, the ones in his room first. */
+  wakeHusks() {
+    const list = this.husks.slice().sort((a, b) => +b.boss - +a.boss);
+    list.forEach((h, i) =>
+      this.time.delayedCall(500 + i * (h.boss ? 260 : 60), () => {
+        if (!h.spr.active) return;
+        h.spr.setFrame('husk1' + h.kind);
+        if (h.boss) {
+          this.fx.ring(h.spr.x, h.spr.y, 1.6, 0x7ef4ff, 300);
+          sfx('tick');
+        }
+      }),
+    );
+  }
   /** Stand the robot on the platform, lift both out of the room, then build the next level. */
-  rideLift(spr: Phaser.GameObjects.Image, beam: Phaser.GameObjects.Image) {
+  rideLift(spr: Phaser.GameObjects.Image, beam: Phaser.GameObjects.Image, down = false) {
     if (this.leaving) return;
     this.leaving = true;
     const pl = this.player;
@@ -4194,7 +4314,7 @@ export class GameScene extends Phaser.Scene {
     pl.vx = pl.vy = 0;
     pl.x = spr.x;
     pl.y = spr.y + 4;
-    sfx('ascend');
+    sfx(down ? 'descend' : 'ascend');
     this.floor++;
     this.saveBest();
     this.floor--;
@@ -4216,8 +4336,8 @@ export class GameScene extends Phaser.Scene {
       .setDepth(D.BGLOW - 1);
     pl.spr.setPosition(pl.x, pl.y - 8);
     this.tweens.add({ targets: beam, alpha: 0.5, scaleY: 7, duration: 500 });
-    this.fx.ring(spr.x, spr.y, 3, 0x7ef4ff, 400);
-    // the platform climbs and takes the robot with it
+    this.fx.ring(spr.x, spr.y, 3, down ? 0xffb040 : 0x7ef4ff, 400);
+    // the platform climbs and takes the robot with it. (Going down, it sinks into its shaft.)
     const from = { y: spr.y, py: pl.y };
     const ride = { t: 0 };
     this.tweens.add({
@@ -4227,6 +4347,15 @@ export class GameScene extends Phaser.Scene {
       delay: 150,
       ease: 'Quad.easeIn',
       onUpdate: () => {
+        if (down) {
+          const k = 1 - ride.t * 0.5;
+          spr.setScale(k).setAlpha(1 - ride.t * 0.85);
+          spr.y = from.y + ride.t * 8;
+          pl.y = from.py + ride.t * 8;
+          pl.spr.setScale(k).setAlpha(1 - ride.t * 0.85);
+          pl.spr.setPosition(spr.x, pl.y - 8 * k);
+          return;
+        }
         const up = ride.t * 190;
         spr.y = from.y - up;
         pl.y = from.py - up;
@@ -4248,7 +4377,8 @@ export class GameScene extends Phaser.Scene {
     if (this.dare && this.dare.state !== 'lost')
       return this.dare.state === 'live' ? 'Dare: do not get hit' : 'Dare: next room, no hits';
     const room = this.level.rooms.find((r) => r.type === 'boss');
-    if (room && room.state === 'cleared') return last ? 'Leave by the front gate' : 'Ride the lift up';
+    if (room && room.state === 'cleared')
+      return this.floor > STORY.goal ? 'Take the throne' : last ? 'Leave by the front gate' : 'Ride the lift up';
     if (room && (room.known || room.seen)) return 'Beat the boss';
     return 'Find the boss room';
   }

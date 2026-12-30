@@ -1720,6 +1720,19 @@ export const ENEMIES: Record<string, EnemyDef> = {
     oy: 18,
     boss: true,
   },
+  king: {
+    name: 'The Scrap King',
+    title: 'Unit 00.  The first one thrown away',
+    dead: 'KING DETHRONED',
+    hp: 860,
+    speed: 12,
+    r: 19,
+    cost: 99,
+    scrap: [60, 70],
+    frames: ['king0', 'king1'],
+    oy: 19,
+    boss: true,
+  },
   boss3: {
     name: 'The Warden',
     title: 'It holds the last door',
@@ -1734,6 +1747,11 @@ export const ENEMIES: Record<string, EnemyDef> = {
     boss: true,
   },
 };
+
+/** The level's name, as the HUD and the title screen show it. */
+export function levelName(floor: number) {
+  return floor > STORY.goal ? 'THE SCRAPYARD' : 'LEVEL ' + floor + ' / ' + STORY.goal;
+}
 
 /** A target on the Target Range. Not a real enemy, so it is not in the table above or in the collection book. */
 export const TARGET: EnemyDef = {
@@ -1785,14 +1803,15 @@ export function mulberry32(a: number): Rng {
 // Every time you break it rebuilds you (a new unit number), and a voice in the Core keeps calling.
 export const STORY = {
   // you start at the bottom, in the scrap pit, and climb. The way out is the front gate at the top.
-  floors: ['THE SCRAP PIT', 'THE SMELTERY', 'THE ASSEMBLY LINE', 'COLD STORAGE', 'THE FRONT GATE', 'THE FRONT GATE'],
+  floors: ['THE SCRAP PIT', 'THE SMELTERY', 'THE ASSEMBLY LINE', 'COLD STORAGE', 'THE FRONT GATE', 'THE SCRAPYARD'],
   radio: [
-    '"Hello? Is a unit awake down there? Climb. Please."',
-    '"You beat a guard boss? Nobody beats those."',
-    '"I am the Spark. I ran this place, before it locked me in the gate room."',
-    '"It melts my helpers to build its guards. I am sorry they shoot at you."',
+    // one line per level, in order: read together they are the whole story
+    '"Hello? Is a unit awake down there? Please. Climb."',
+    '"You beat a guard. Nobody ever has."',
+    '"I am the Spark. I ran this place, until the Warden locked me in."',
+    '"Those guards were my helpers once. I am sorry they shoot at you."',
     '"I can hear your footsteps. One more door."',
-    '"You could rest now. You never do. Thank you."',
+    '"He was the first unit I lost. I never went back for him."',
   ],
   first: 'The way out is up. Beat each boss to power its lift.',
   wake: [
@@ -1804,6 +1823,11 @@ export const STORY = {
   ],
   goal: 5,
   win: ['THE SPARK IS FREE', '"Thank you, little one. The gate is open. Go and see the sky."'],
+  // Once you have escaped, the lift at the front gate can also go down: one level below the pit, for the ones left there.
+  under: 6,
+  downHint: '"You came back.  The lift goes down too, you know."',
+  yard: 'Below the pit. Everything it threw away ends up here.',
+  kingWin: ['THE KING IS DOWN', 'All over the yard, eyes are lighting up.'],
 };
 
 // One of these work orders can be posted on a level, so no two runs play the same.
@@ -1853,6 +1877,7 @@ export const THEMES: ThemeDef[] = [
     note: 'The best guards. More elites.',
     must: ['flick', 'miner'],
   }, // core gate
+  { floor: 0xd8c4a0, wall: 0xc0a078, lamp: 0xffc93c, kind: 'plain', note: STORY.yard, must: ['blob', 'mend'] }, // the scrapyard, below the pit
 ];
 /** One line per enemy for the collection book: what it does, and what to do about it. */
 export const ENEMY_TIPS: Record<string, string> = {
@@ -1882,6 +1907,7 @@ export const ENEMY_TIPS: Record<string, string> = {
   boss7: 'A thin line shows where each laser will burn. Roll through a beam, or stand behind a pillar.',
   boss3:
     'Blinks next to you, cages you in a ring with two doors, and sweeps the floor. It does not go down the first time.',
+  king: 'Rains junk and wakes his spare units. When he throws his crown he is wide open, until it flies back.',
 };
 
 // Levels 1 to 4 each get a different boss, in an order that is shuffled for every run. The Warden always holds level 5.
@@ -1905,5 +1931,5 @@ export function bossFor(floor: number, order?: string[] | null) {
   const o = order || BOSS_POOL;
   if (floor === STORY.goal) return 'boss3';
   if (floor < STORY.goal) return o[(floor - 1) % o.length];
-  return o.concat('boss3')[floor % (o.length + 1)];
+  return 'king'; // below the pit
 }

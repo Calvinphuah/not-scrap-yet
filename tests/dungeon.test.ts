@@ -6,10 +6,10 @@ import type { Level, Room } from '../src/types.js';
 const FLOOR = 1; // grid value of a walkable tile
 const SEEDS = 150;
 
-/** Every level the tests look at: `SEEDS` seeds spread over the five floors. */
+/** Every level the tests look at: `SEEDS` seeds spread over the five floors and the Scrapyard below them. */
 const levels: { seed: number; floor: number; level: Level }[] = [];
 for (let seed = 1; seed <= SEEDS; seed++) {
-  const floor = 1 + (seed % 5);
+  const floor = 1 + (seed % 6);
   levels.push({ seed, floor, level: generateFloor(mulberry32(seed), floor) });
 }
 

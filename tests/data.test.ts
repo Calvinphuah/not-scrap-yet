@@ -12,6 +12,7 @@ import {
   THEMES,
   WILD_POOL,
   bossFor,
+  levelName,
   mulberry32,
   pickVisitor,
   pickGame,
@@ -60,7 +61,7 @@ describe('data tables', () => {
   });
 
   it('names real enemies as the regulars of each level theme', () => {
-    expect(THEMES).toHaveLength(STORY.goal);
+    expect(THEMES).toHaveLength(STORY.under); // five on the way up, and the Scrapyard below
     for (const t of THEMES) for (const id of t.must) expect(ENEMIES[id], id).toBeDefined();
   });
 });
@@ -169,6 +170,16 @@ describe('bosses', () => {
       seen.add(id);
     }
     expect(bossFor(STORY.goal, order)).toBe('boss3');
+  });
+
+  it('keeps the Scrap King for the level below the pit', () => {
+    expect(STORY.under).toBe(STORY.goal + 1);
+    expect(bossFor(STORY.under, BOSS_POOL)).toBe('king');
+    expect(ENEMIES.king.boss).toBe(true);
+    expect(BOSS_POOL).not.toContain('king');
+    expect(STORY.floors[STORY.under - 1]).toBe('THE SCRAPYARD');
+    expect(levelName(3)).toBe('LEVEL 3 / 5');
+    expect(levelName(STORY.under)).toBe('THE SCRAPYARD');
   });
 });
 

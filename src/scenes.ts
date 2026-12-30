@@ -102,9 +102,24 @@ export class TitleScene extends Phaser.Scene {
     ptext(this, W / 2, 186, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(
       0.5,
     );
-    ptext(this, W / 2, 470, 'Climb five levels.  Beat each boss to power its lift.  Reach the front gate.', {
-      color: '#7ef4ff',
-    }).setOrigin(0.5);
+    // once you have escaped, the title hints at the other way the lift can go
+    let outOnce = false,
+      crowned = false;
+    try {
+      outOnce = !!localStorage.getItem('scrapvault.won');
+      crowned = !!localStorage.getItem('scrapvault.king');
+    } catch (e) {
+      /* ignore */
+    }
+    ptext(
+      this,
+      W / 2,
+      470,
+      outOnce && !crowned
+        ? 'You got out.  The others are still down there.  The lift at the gate goes both ways.'
+        : 'Climb five levels.  Beat each boss to power its lift.  Reach the front gate.',
+      { color: '#7ef4ff' },
+    ).setOrigin(0.5);
     ptext(this, W - 12, H - 12, 'v1.0', { color: '#8492ab' }).setOrigin(1, 1);
 
     // a run left unfinished (a refresh, a closed tab) picks up at the start of its level
@@ -140,7 +155,7 @@ export class TitleScene extends Phaser.Scene {
         ' use' +
         (best ? '      Best: level ' + best : '') +
         (unit ? '   ·   Units built: ' + unit : '') +
-        (won ? '   ·   The Spark is free' : ''),
+        (crowned ? '   ·   Nobody gets scrapped' : won ? '   ·   The Spark is free' : ''),
       { color: '#b9c5d9' },
     ).setOrigin(0.5);
 

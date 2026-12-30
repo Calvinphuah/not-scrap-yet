@@ -32,6 +32,7 @@ const BOX: Record<string, [number, number]> = {
   boss: [15, 10],
   boss2: [15, 10],
   boss3: [15, 10],
+  king: [16, 11],
   boss4: [16, 10],
   boss5: [15, 10],
   boss7: [15, 10],
@@ -59,6 +60,7 @@ export const ENEMY_TINT: Record<string, number> = {
   boss: 0x3d9a86,
   boss2: 0xd4824a,
   boss3: 0x8492ab,
+  king: 0xc98a1e,
   boss4: 0xffd76a,
   boss5: 0xd4503f,
   boss7: 0xff6a3c,
@@ -214,6 +216,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   }
 
   if (e.def.boss && e.st !== 'intro' && !pl.dead) bossExtras(sc, e, dt);
+  if (e.crown) kingCrown(sc, e, dt); // it flies on even while he is stunned
 
   let mvx = 0,
     mvy = 0;
@@ -732,6 +735,13 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
           mvy = (dy / dist) * e.speed;
         }
         break;
+      case 'king':
+        kingAI(sc, e, adt, dist);
+        if (e.st === 'idle' && dist > 90) {
+          mvx = (dx / dist) * e.speed;
+          mvy = (dy / dist) * e.speed;
+        }
+        break;
       case 'boss4':
         shredderAI(sc, e, adt, dist, dx, dy);
         if (e.st === 'charge' && e.ph === 'go') {
@@ -866,7 +876,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   if (!boss && !still && !dancing && e.type !== 'ram' && e.type !== 'lancer' && Math.abs(dx) > 5)
     e.face = dx < 0 ? -1 : 1;
   const f = e.frozenT > 0 ? 0 : Math.floor(e.t * (e.type === 'drone' ? 14 : moving ? 8 : 3)) % 2;
-  e.spr.setFrame(e.def.frames[f]);
+  e.spr.setFrame(e.bare ? (f ? 'kingb1' : 'kingb0') : e.def.frames[f]);
   let jx = 0;
   if (telegraph || (e.def.boss && e.st === 'summon')) jx = (Math.random() - 0.5) * 2;
   if (e.lastOne && !still) jx += Math.sin(e.t * 46) * 0.7; // the last one standing shakes with fear
@@ -921,6 +931,200 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   else if (e.type === 'pylon') e.spr.setTint(0x7ef4ff);
   else if (e.form2) e.spr.setTint(0xff9aa8);
   else e.spr.clearTint();
+}
+
+// ---------- The Scrap King ----------
+// Unit 00 sits in his heap and throws the yard at you. The crown is his best weapon and his weak spot:
+// while it is in the air he takes much more damage, so the throw is the moment to hit him.
+const CROWN_T = 2.5;
+let crownTold = false;
+function kingCrown(sc: GameScene, e: Enemy, dt: number) {
+  const c = e.crown!,
+    pl = sc.player;
+  c.t += dt;
+  const k = Math.sin(Math.min(1, c.t / CROWN_T) * Math.PI); // out, then back
+  c.x = e.x + Math.cos(c.a) * c.reach * k;
+  c.y = e.y - e.oy - 16 * (1 - k) + Math.sin(c.a) * c.reach * k;
+  if (!e.crownSpr) e.crownSpr = sc.add.image(c.x, c.y, 'atlas', 'crown').setDepth(D.BULLET).setScale(1.5);
+  e.crownSpr.setPosition(c.x, c.y).setRotation(c.t * 13);
+  if (Math.random() < 0.35) sc.fx.sparks(c.x, c.y, 0xffc93c, 1);
+  if (!c.hit && pl.vulnerable() && Math.hypot(pl.x - c.x, pl.y - 7 - c.y) < 12) {
+    c.hit = true;
+    sc.hurtPlayer(1, c.x, c.y);
+  }
+  if (!c.burst && c.t >= CROWN_T / 2) {
+    // at the far end of its flight it throws a ring
+    c.burst = true;
+    const n = e.enraged ? 14 : 10,
+      a0 = Math.random() * TAU;
+    for (let i = 0; i < n; i++) shoot(sc, e, a0 + (i * TAU) / n, 70, 'e', { x: c.x, y: c.y });
+    sc.fx.ring(c.x, c.y, 3, 0xffc93c, 260);
+    sfx('eshoot');
+  }
+  if (c.t >= CROWN_T || e.dead) {
+    e.crown = null;
+    e.bare = false;
+    e.crownSpr.destroy();
+    e.crownSpr = null;
+    if (!e.dead) {
+      sc.fx.ring(e.x, e.y - e.oy - 14, 2.4, 0xffc93c, 220);
+      sfx('clank');
+    }
+  }
+}
+function kingAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
+  const fx = sc.fx,
+    pl = sc.player,
+    hy = e.y - e.oy,
+    phase2 = e.hp < e.maxHp * 0.5;
+  if (phase2 && !e.enraged) {
+    e.enraged = true;
+    e.st = 'idle';
+    e.timer = 1.2;
+    fx.ring(e.x, hy, 6, 0xffc93c, 600);
+    fx.shake(400, 0.012);
+    sfx('boss');
+    sc.toast('The heap is waking up!', '#ffd866');
+    sc.bullets.clearEnemy(e.x, e.y, 9999);
+  }
+  e.timer -= dt;
+  const rest = phase2 ? 1.0 : 1.5;
+  const done = (extra = 0) => {
+    if (e.timer <= 0) {
+      e.st = 'idle';
+      e.timer = rest + extra;
+    }
+  };
+  const room = sc.activeRoom || sc.curRoom;
+  switch (e.st) {
+    case 'intro':
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = 0.6;
+      }
+      break;
+    case 'idle':
+      if (e.timer <= 0) {
+        if (!e.patterns!.length) {
+          // the crown comes round twice per set: it is the fight's opening
+          e.patterns = phase2
+            ? ['crown', 'rain', 'fans', 'raise', 'quake', 'crown']
+            : ['crown', 'rain', 'fans', 'raise'];
+          e.patterns.sort(() => Math.random() - 0.5);
+        }
+        e.st = e.patterns!.pop()!;
+        e.sub = 0.3;
+        e.n = 0;
+        e.timer = { crown: 3.4, rain: 3.2, fans: 2.7, raise: 1.8, quake: 3.3 }[e.st]!;
+        if (e.st === 'crown') {
+          e.sub = 0.7;
+          sfx('charge');
+          fx.ring(e.x, hy - 14, 3, 0xffc93c, 600, 2.4);
+        }
+        if (e.st === 'raise') sfx('charge');
+      }
+      break;
+    case 'crown': {
+      // a short wind-up, then the crown flies at you and comes back. He is bare-headed, and weak, until it lands.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && !e.n) {
+        e.n = 1;
+        e.bare = true;
+        e.crown = {
+          x: e.x,
+          y: hy - 16,
+          a: aimAt(sc, e),
+          t: 0,
+          reach: Math.max(90, Math.min(190, dist + 34)),
+          hit: false,
+          burst: false,
+        };
+        e.exposeT = Math.max(e.exposeT || 0, CROWN_T);
+        sfx('whistle');
+        if (!crownTold) {
+          crownTold = true;
+          fx.text(e.x, hy - 34, 'CROWN OFF!  HIT HIM NOW', '#ffd866', 12, 22, 1600);
+        }
+      }
+      done();
+      break;
+    }
+    case 'rain': {
+      // junk falls where you stand and where you are going. The rings on the floor show where.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.timer > 0.9) {
+        e.sub = phase2 ? 0.26 : 0.34;
+        const lead = e.n++ % 3 === 0;
+        let x = pl.x + (lead ? pl.vx * 0.5 : (Math.random() - 0.5) * 110),
+          y = pl.y + (lead ? pl.vy * 0.5 : (Math.random() - 0.5) * 90);
+        if (room) {
+          x = Math.max((room.x + 1.5) * TILE, Math.min((room.x + room.w - 1.5) * TILE, x));
+          y = Math.max((room.y + 1.5) * TILE, Math.min((room.y + room.h - 1.5) * TILE, y));
+        }
+        sc.mortar(x, y, 0.95, e);
+        if (phase2 && lead)
+          sc.time.delayedCall(950, () => {
+            if (e.dead || sc.over) return;
+            for (let i = 0; i < 4; i++) shoot(sc, e, e.spin + (i * TAU) / 4, 66, 'e', { x, y });
+            e.spin += 0.5;
+          });
+        if (e.n % 2) sfx('whistle');
+      }
+      done();
+      break;
+    }
+    case 'fans': {
+      // wide fans thrown at you. Every other one is shifted, so the gap you stood in closes.
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.timer > 0.4) {
+        e.sub = 0.6;
+        const n = phase2 ? 9 : 7,
+          a = aimAt(sc, e) + (e.n++ % 2 ? 0.09 : 0);
+        for (let i = 0; i < n; i++)
+          shoot(sc, e, a + (i - (n - 1) / 2) * 0.18, 100, i === (n - 1) / 2 && e.n % 2 ? 'ebig' : 'e');
+        sfx('thump');
+        fx.shake(60, 0.003);
+      }
+      done();
+      break;
+    }
+    case 'raise': {
+      // he powers up spare units from the heap. If enough are standing, he throws a slow ring.
+      if (e.timer <= 1 && !e.n) {
+        e.n = 1;
+        if (room && sc.enemies.filter((o) => !o.dead && !o.def.boss).length < 3) {
+          const cast = phase2 ? ['scuttler', 'popper', 'drone'] : ['scuttler', 'drone'];
+          for (const t of cast) {
+            const p = sc.randomSpot(room, 80);
+            fx.lightning(e.x, hy, p.x, p.y - 6, 0xffc93c);
+            sc.telegraphSpawn(t, p.x, p.y, 600);
+          }
+          sfx('spawn');
+        } else for (let i = 0; i < 16; i++) shoot(sc, e, e.spin + (i * TAU) / 16, 78);
+      }
+      done();
+      break;
+    }
+    case 'quake': {
+      // he slams the heap: three rings, each with three doors that turn a little every time
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.n < 3) {
+        e.sub = 0.95;
+        const n = 27,
+          gap = (e.n * 4 + Math.floor(e.spin * 3)) % 9;
+        for (let i = 0; i < n; i++) {
+          if ((i + gap) % 9 < 3) continue;
+          shoot(sc, e, (i * TAU) / n, 64, i % 9 === 4 ? 'ebig' : 'e');
+        }
+        e.n++;
+        fx.ring(e.x, e.y, 7, 0xffa040, 420);
+        fx.shake(160, 0.008);
+        sfx('thump');
+      }
+      done(0.3);
+      break;
+    }
+  }
 }
 
 // ---------- The Stamper ----------

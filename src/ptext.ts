@@ -385,6 +385,9 @@ export function panel(
 
 // A big logo: each font pixel becomes a block of `k` art pixels, then the blocks get a bevel,
 // a colour ramp, a dark outline and a drop shadow, all at art-pixel size.
+const LOGO_WIDE: Record<string, string[]> = {
+  N: ['X...X', 'XX..X', 'X.X.X', 'X..XX', 'X...X'],
+};
 export function logoTexture(
   scene: Phaser.Scene,
   key: string,
@@ -396,20 +399,30 @@ export function logoTexture(
   if (scene.textures.exists(key)) return;
   if (!FONTS.tiny) initFont();
   const f = FONTS.tiny!,
-    w0 = lineWidth(f, str),
     top = 2,
     rows = 5; // capital letters use rows 2..6
+  // the letters as a grid of cells. A few are redrawn wider here: at this size the font's N read as an H.
+  const wide = (ch: string) => LOGO_WIDE[ch];
+  let w0 = 0;
+  for (const ch of str) w0 += wide(ch) ? wide(ch)[0].length + 1 : f.map[ch].adv;
   const m = mk(w0, f.rows),
     mg = m.getContext('2d', { willReadFrequently: true })!;
+  const bits = new Uint8Array(w0 * rows);
   let x = 0;
   for (const ch of str) {
+    const big = wide(ch);
+    if (big) {
+      big.forEach((row, cy) => [...row].forEach((c, i) => c === 'X' && (bits[cy * w0 + x + i] = 1)));
+      x += big[0].length + 1;
+      continue;
+    }
     const g = f.map[ch];
     mg.drawImage(f.cv, g.x, 0, g.w, f.rows, x, 0, g.w, f.rows);
     x += g.adv;
   }
   const d = mg.getImageData(0, 0, w0, f.rows).data;
   const cell = (cx: number, cy: number) =>
-    cx >= 0 && cy >= 0 && cx < w0 && cy < rows && d[((top + cy) * w0 + cx) * 4 + 3] > 128;
+    cx >= 0 && cy >= 0 && cx < w0 && cy < rows && (bits[cy * w0 + cx] === 1 || d[((top + cy) * w0 + cx) * 4 + 3] > 128);
   const W = w0 * k + 4,
     H = rows * k + 6,
     on = (ux: number, uy: number) => {

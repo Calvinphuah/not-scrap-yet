@@ -27,9 +27,10 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
 - **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
 - **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
-- **Game rooms**: a claw machine with slippery prizes, a target range, and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
+- **Game rooms**: a claw machine with slippery prizes, a target range (one range gun, no reloading, from behind the line), and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
+- **A second ending**: once you have escaped, the lift at the gate also goes down. Below the pit is the Scrapyard and the Scrap King, the first unit ever thrown away. Beat him and the units he kept wake up.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
 - **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold. Only dying, winning or Restart run in the menu starts over.
@@ -77,6 +78,7 @@ src/arcade.ts     the game rooms: claw machine, target range, stress test
 src/beams.ts      laser beams
 src/save.ts       keeping a run across a refresh
 src/escape.ts     the ending scene
+src/throne.ts     the second ending, below the pit
 src/player.ts     movement, guns, items, gadgets
 src/gadgets.ts    the Junk Mech, wind-up mice, paper copies
 src/bullets.ts    bullet pool and collisions

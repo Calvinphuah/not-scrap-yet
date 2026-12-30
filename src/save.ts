@@ -65,7 +65,7 @@ export function checkRun(v: unknown): SavedRun | null {
   const o = obj(v),
     c = o && obj(o.carry);
   if (!o || !c) return null;
-  const floor = num(o.floor, 1, STORY.goal);
+  const floor = num(o.floor, 1, STORY.under);
   if (floor === null || !Number.isInteger(floor)) return null;
 
   const maxHp = num(c.maxHp, 2, 200),
