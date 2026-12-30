@@ -2,7 +2,11 @@
 let ctx: AudioContext | null = null,
   master: GainNode | null = null,
   noiseBuf: AudioBuffer | null = null,
-  musicGain: GainNode | null = null;
+  musicGain: GainNode | null = null,
+  // the music's two channels: a rounded one with a little echo, and a low one for the bass and the kick
+  mSoft: AudioNode | null = null,
+  mLow: AudioNode | null = null,
+  mDelay: DelayNode | null = null;
 let muted = false,
   musicOn = true,
   musicTimer: ReturnType<typeof setInterval> | null = null,
@@ -39,6 +43,35 @@ export function initAudio() {
     musicGain = ctx.createGain();
     musicGain.gain.value = MUSIC_LEVELS[musicVol];
     musicGain.connect(master);
+    // The music sits in the background: quiet, with the sharp edges filtered off.
+    const mix = ctx.createGain(),
+      lp = (hz: number) => {
+        const f = ctx!.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = hz;
+        f.Q.value = 0.5;
+        return f;
+      },
+      soft2 = lp(1900),
+      low = lp(700),
+      tail = lp(2200),
+      send = ctx.createGain(),
+      back = ctx.createGain();
+    mix.gain.value = 0.4;
+    mix.connect(musicGain);
+    soft2.connect(mix);
+    low.connect(mix);
+    mDelay = ctx.createDelay(1);
+    send.gain.value = 0.22;
+    back.gain.value = 0.28;
+    soft2.connect(send);
+    send.connect(mDelay);
+    mDelay.connect(tail);
+    tail.connect(back);
+    back.connect(mDelay);
+    tail.connect(mix);
+    mSoft = soft2;
+    mLow = low;
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -144,7 +177,7 @@ function noise(
   type: BiquadFilterType = 'lowpass',
   when = 0,
   f1 = freq,
-  dest: GainNode | null = master,
+  dest: AudioNode | null = master,
 ) {
   const t = ctx!.currentTime + when,
     s = ctx!.createBufferSource(),
@@ -524,8 +557,9 @@ export function sfx(name: string) {
 }
 
 // ---------- music ----------
-// Every level has its own loop: a bass line over four chords, a lead that takes turns between two phrases, and a
-// soft pad. A fight adds drums. Bosses have their own, faster tunes. Each song is only a few rows of notes.
+// Every level has its own loop: a bass line over four chords, a lead that takes turns between two phrases, a
+// soft pad and light drums. Bosses have their own, faster tunes. Each song is only a few rows of notes.
+// All of it is played quietly, through a low-pass and a little echo, so it stays in the background.
 type Notes = (number | null)[];
 interface Song {
   /** the bass note of the key, in Hz, and the length of a 16th note, in seconds */
@@ -710,9 +744,36 @@ function swell(f: number, dur: number, vol: number, when: number) {
   o.frequency.value = f;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(vol, t + dur * 0.3);
+  g.gain.setValueAtTime(vol, t + dur * 0.5);
   g.gain.linearRampToValueAtTime(0.0001, t + dur);
   o.connect(g);
-  g.connect(musicGain!);
+  g.connect(mSoft!);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+/** A music note: a soft start, then it dies away. */
+function mnote(
+  dest: AudioNode,
+  type: OscillatorType,
+  f0: number,
+  f1: number,
+  dur: number,
+  vol: number,
+  when: number,
+  rise = 0.012,
+) {
+  const t = ctx!.currentTime + when,
+    o = ctx!.createOscillator(),
+    g = ctx!.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + rise);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g);
+  g.connect(dest);
   o.start(t);
   o.stop(t + dur + 0.02);
 }
@@ -736,39 +797,34 @@ function startMusic() {
         bar = Math.floor(step / 16),
         ci = bar % S.prog.length,
         tr = S.prog[ci],
-        soft = S.bw === 'triangle' || S.bw === 'sine',
+        calm = S === SONGS.title, // the title screen has no drums, and its lead rests half of the time
         hz = (n: number, base: number) => base * Math.pow(2, n / 12);
+      if (s === 0 && step % 64 === 0) mDelay!.delayTime.value = S.step * 3; // the echo keeps time with the tune
       const b = S.bass[s];
       if (b !== null) {
         const f = hz(b + tr, S.root);
-        tone(S.bw, f, f, S.step * 1.7, soft ? 0.4 : 0.24, w, musicGain);
-        // the same note two octaves up, so the bass line is still there on speakers too small for the low one
-        tone('square', f * 4, f * 4, S.step * 0.8, 0.1, w, musicGain);
+        mnote(mLow!, 'triangle', f, f, S.step * 1.9, 0.4, w);
+        mnote(mSoft!, 'sine', f * 2, f * 2, S.step * 1.5, 0.22, w); // an octave up, for small speakers
       }
-      // the lead rests one bar in four while it is quiet, and takes turns between its phrases
+      // the lead takes turns between its phrases
       const n = S.lead[Math.floor(bar / 4) % S.lead.length][s];
-      if (n !== null && (intensity > 0 || bar % 4 !== 3)) {
-        const f = hz(n, S.root * S.up),
-          v = S.lw === 'square' ? 0.23 : 0.36;
-        tone(S.lw, f, f, S.step * 0.9, v, w, musicGain);
-        tone('triangle', f * 2, f * 2, S.step * 0.7, v * 0.6, w, musicGain); // a bright edge, an octave above
-        if (S.echo) tone(S.lw, f, f, S.step * 0.9, v * 0.35, w + S.step * 3, musicGain);
+      if (n !== null && (!calm || bar % 4 >= 2)) {
+        const f = hz(n, S.root * S.up);
+        mnote(mSoft!, 'triangle', f, f, S.step * 1.6, 0.24, w);
+        mnote(mSoft!, 'sine', f, f, S.step * 1.6, 0.08, w);
       }
-      if (s === 0 && S.pad) {
+      if (s === 0) {
         const q = S.q[ci],
-          len = S.step * 16;
-        swell(hz(tr, S.root * 2), len, S.pad, w);
-        swell(hz(tr + 7, S.root * 2), len, S.pad * 0.8, w);
-        if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 2), len, S.pad * 0.8, w);
-        // (and the same chord higher up, where it can be heard)
-        swell(hz(tr + 7, S.root * 4), len, S.pad * 1.2, w);
-        if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 8), len, S.pad * 0.9, w);
+          len = S.step * 16,
+          pv = Math.max(S.pad, 0.05);
+        swell(hz(tr, S.root * 2), len, pv, w);
+        swell(hz(tr + 7, S.root * 2), len, pv * 0.8, w);
+        if (q !== 'o') swell(hz(tr + (q === 'M' ? 4 : 3), S.root * 4), len, pv * 0.7, w);
       }
-      if (s % 4 === 2) noise(0.03, 0.06, 4000, 1, 'highpass', w, 4000, musicGain);
-      if (intensity > 0) {
-        if (s % 2 === 1) noise(0.02, 0.04, 4500, 1, 'highpass', w, 4500, musicGain);
-        if (s % (intensity > 1 ? 4 : 8) === 0) tone('sine', 110, 40, 0.14, 0.5, w, musicGain);
-        if (s % 8 === 4) noise(0.09, 0.3, 1800, 1, 'bandpass', w, 1800, musicGain);
+      if (s % 4 === 2) noise(0.03, 0.05, 5000, 1, 'highpass', w, 5000, mSoft);
+      if (!calm) {
+        if (s % (intensity > 1 ? 4 : 8) === 0) mnote(mLow!, 'sine', 110, 40, 0.16, 0.6, w, 0.004);
+        if (s % 8 === 4) noise(0.1, 0.22, 1500, 0.8, 'bandpass', w, 1500, mSoft);
       }
       nextTime += S.step;
       step++;
