@@ -1825,6 +1825,12 @@ Object.assign(GUNS, {
     knock: 170,
   },
 } satisfies Record<string, GunDef>);
+Object.assign(COMBOS, {
+  tilt: { name: 'Tilt', req: ['pinball', 'ricochet'], desc: 'Steel balls hit harder with every bounce.' },
+  trident: { name: 'Trident', req: ['icefork', 'freezer'], desc: 'Ice Fork fires five shots.' },
+  roadworks: { name: 'Roadworks', req: ['dozer', 'scatter'], desc: 'Bulldozer slugs go through one enemy.' },
+  snowplough: { name: 'Snow Plough', req: ['dozer', 'icefork'], desc: 'Bulldozer slugs chill.' },
+} satisfies Record<string, ComboDef>);
 Object.assign(ITEMS, {
   wallet: { name: 'Heavy Wallet', rarity: 'rare', desc: '+4% damage for every 20 scrap you carry, up to +24%.' },
   mitts: { name: 'Oven Mitts', rarity: 'common', desc: 'Barrel blasts cannot hurt you.' },
@@ -1907,7 +1913,9 @@ export const STORY = {
   win: ['THE SPARK IS FREE', '"Thank you, little one. The gate is open. Go and see the sky."'],
   // Once you have escaped, the lift at the front gate can also go down: one level below the pit, for the ones left there.
   under: 6,
-  downHint: '"You came back.  The lift goes down too, you know."',
+  twoWays: ['TWO LIFTS', 'Blue goes out through the gate.   Amber goes down, for the ones still there.'],
+  downHint: '"Go and see the sky.  Or...  the amber one goes down, to the ones I lost."',
+  downAgain: '"You came back.  The amber lift still goes down."',
   yard: 'Below the pit. Everything it threw away ends up here.',
   kingWin: ['THE KING IS DOWN', 'All over the yard, eyes are lighting up.'],
 };

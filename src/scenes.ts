@@ -5,6 +5,7 @@ import { buildArt } from './art.js';
 import { initAudio, sfx } from './audio.js';
 import { loadRun, setSandbox } from './save.js';
 import { bookLine, openBook } from './bookui.js';
+import { HUSK_TINTS } from './throne.js';
 import type { BookView } from './bookui.js';
 import { ptext, initFont, logoTexture } from './ptext.js';
 import { fitCamera, grid } from './res.js';
@@ -68,6 +69,16 @@ export class TitleScene extends Phaser.Scene {
     dark.fillStyle(0x0a0d14, 1).fillRect(0, 0, W, 207);
     dark.fillGradientStyle(0x0a0d14, 0x0a0d14, 0x0a0d14, 0x0a0d14, 0, 0, 0.9, 0.9).fillRect(0, 380, W, 160);
 
+    // the title remembers how your runs ended
+    let outOnce = false,
+      crowned = false;
+    try {
+      outOnce = !!localStorage.getItem('scrapvault.won');
+      crowned = !!localStorage.getItem('scrapvault.king');
+    } catch (e) {
+      /* ignore */
+    }
+
     // cast
     const cast = (frame: string, x: number, y: number, s: number, flip?: boolean) => {
       this.add.image(x, y + 4, 'atlas', 'shadow').setScale(s * 0.9, s * 0.8);
@@ -77,21 +88,41 @@ export class TitleScene extends Phaser.Scene {
     const bot = cast('bot_i0', 250, 372, 6);
     const gun = this.add.image(276, 334, 'atlas', 'gun_sparkplug').setScale(6).setOrigin(0.25, 0.5);
     this.tweens.add({ targets: [bot, gun], y: '-=5', duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    cast('scut0', 560, 372, 5, true);
-    cast('spit0', 650, 368, 5, true);
-    cast('boil0', 760, 372, 5, true);
-    const dr = cast('drone0', 850, 322, 5, true);
-    this.tweens.add({ targets: dr, y: '-=10', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    for (const [bx, by] of [
-      [430, 330],
-      [470, 348],
-      [512, 322],
-    ]) {
-      this.add.image(bx, by, 'glow').setBlendMode('ADD').setTint(0xff2d6d).setScale(1.6).setAlpha(0.7);
-      this.add.image(bx, by, 'atlas', 'e_bullet').setScale(4);
+    if (crowned) {
+      // nobody is shooting any more: the crown is on, and the others are up and about
+      const crown = this.add.image(246, 266, 'atlas', 'crown').setScale(4).setAngle(-8);
+      this.tweens.add({ targets: crown, y: '-=5', duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      [560, 660, 760, 860].forEach((x, i) => {
+        const h = cast('husk2' + 'abca'[i], x, 372, 5, true).setTint(HUSK_TINTS[i % HUSK_TINTS.length]);
+        this.tweens.add({
+          targets: h,
+          y: '-=8',
+          duration: 300,
+          delay: i * 170,
+          yoyo: true,
+          repeat: -1,
+          repeatDelay: 900,
+        });
+      });
+    } else {
+      // one of the others, switched off in the corner, once you know they are there
+      if (outOnce) cast('husk0b', 96, 372, 5).setTint(0x8f9bb5);
+      cast('scut0', 560, 372, 5, true);
+      cast('spit0', 650, 368, 5, true);
+      cast('boil0', 760, 372, 5, true);
+      const dr = cast('drone0', 850, 322, 5, true);
+      this.tweens.add({ targets: dr, y: '-=10', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      for (const [bx, by] of [
+        [430, 330],
+        [470, 348],
+        [512, 322],
+      ]) {
+        this.add.image(bx, by, 'glow').setBlendMode('ADD').setTint(0xff2d6d).setScale(1.6).setAlpha(0.7);
+        this.add.image(bx, by, 'atlas', 'e_bullet').setScale(4);
+      }
+      this.add.image(338, 334, 'glow').setBlendMode('ADD').setTint(0xffb040).setScale(1.4).setAlpha(0.7);
+      this.add.image(338, 334, 'atlas', 'b_bolt').setScale(4);
     }
-    this.add.image(338, 334, 'glow').setBlendMode('ADD').setTint(0xffb040).setScale(1.4).setAlpha(0.7);
-    this.add.image(338, 334, 'atlas', 'b_bolt').setScale(4);
 
     this.add.image(0, 0, 'vignette').setOrigin(0).setScale(2);
 
@@ -99,24 +130,23 @@ export class TitleScene extends Phaser.Scene {
     logoTexture(this, 'logo', 'NOT SCRAP YET', 6);
     const logo = this.add.image(W / 2, 108, 'logo').setScale(2);
     this.tweens.add({ targets: logo, y: 104, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    ptext(this, W / 2, 186, 'The factory recycles everything.  Not you.  Not yet.', { color: '#c9d2e3' }).setOrigin(
-      0.5,
-    );
-    // once you have escaped, the title hints at the other way the lift can go
-    let outOnce = false,
-      crowned = false;
-    try {
-      outOnce = !!localStorage.getItem('scrapvault.won');
-      crowned = !!localStorage.getItem('scrapvault.king');
-    } catch (e) {
-      /* ignore */
-    }
+    ptext(
+      this,
+      W / 2,
+      186,
+      crowned
+        ? 'The factory recycles nothing.  Not any more.'
+        : outOnce
+          ? 'The Spark is free.  Not everyone is.  Not yet.'
+          : 'The factory recycles everything.  Not you.  Not yet.',
+      { color: crowned ? '#ffd76a' : '#c9d2e3' },
+    ).setOrigin(0.5);
     ptext(
       this,
       W / 2,
       470,
       outOnce && !crowned
-        ? 'You got out.  The others are still down there.  The lift at the gate goes both ways.'
+        ? 'The others are still down there.  The lift at the gate goes both ways.'
         : 'Climb five levels.  Beat each boss to power its lift.  Reach the front gate.',
       { color: '#7ef4ff' },
     ).setOrigin(0.5);

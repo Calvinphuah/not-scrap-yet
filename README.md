@@ -30,7 +30,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Game rooms**: a claw machine with slippery prizes, a target range (one range gun, no reloading, from behind the line), and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
-- **A second ending**: once you have escaped, the lift at the gate also goes down. Below the pit is the Scrapyard and the Scrap King, the first unit ever thrown away. Beat him and the units he kept wake up.
+- **Two endings**: after the Warden there are two lifts. One goes out through the gate. The other goes down. Below the pit is the Scrapyard and the Scrap King, the first unit ever thrown away. Beat him and the units he kept wake up.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
 - **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
 - **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold. Only dying, winning or Restart run in the menu starts over.

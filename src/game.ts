@@ -2253,20 +2253,40 @@ export class GameScene extends Phaser.Scene {
     setIntensity(0);
     const x = e.x,
       y = e.y - e.oy;
-    for (let i = 0; i < 9; i++) {
-      this.time.delayedCall(i * 150, () => {
+    // the Warden and the King go out much harder than a guard: a longer chain that grows, then one white blast
+    const big = e.type === 'boss3' || e.type === 'king',
+      n = big ? 20 : 9,
+      gap = big ? 140 : 150;
+    for (let i = 0; i < n; i++) {
+      this.time.delayedCall(i * gap, () => {
+        const wide = big ? 1 + i / 8 : 1;
         this.fx.boom(
-          x + (Math.random() - 0.5) * 50,
-          y + (Math.random() - 0.5) * 40,
-          22 + Math.random() * 14,
+          x + (Math.random() - 0.5) * 50 * wide,
+          y + (Math.random() - 0.5) * 40 * wide,
+          22 + Math.random() * 14 + (big ? i : 0),
           i % 2 ? 0xff4d8d : 0xffb060,
         );
+        if (big) {
+          this.fx.shake(140, 0.003 + i * 0.0005);
+          if (i % 4 === 3) this.fx.ring(x, y, 4 + i / 3, 0xffd76a, 500);
+        }
         sfx('explode');
       });
     }
-    this.time.delayedCall(1500, () => {
-      this.fx.boom(x, y, 70, 0xffd76a);
+    this.time.delayedCall(n * gap + 150, () => {
+      this.fx.boom(x, y, big ? 110 : 70, 0xffd76a);
       this.fx.ring(x, y, 9, 0xffffff, 700);
+      if (big) {
+        for (let i = 1; i < 4; i++)
+          this.time.delayedCall(i * 160, () => this.fx.ring(x, y, 9 + i * 5, i % 2 ? 0xffd76a : 0x7ef4ff, 800));
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2;
+          this.fx.sparks(x + Math.cos(a) * 30, y + Math.sin(a) * 22, 0xffd76a, 4);
+        }
+        this.flash(0xffffff, 0.85, 900);
+        this.fx.shake(700, 0.014);
+        sfx('legendary');
+      }
       sfx('explode');
       sfx('win');
       this.cameras.main.flash(250, 255, 240, 220);
@@ -2277,8 +2297,16 @@ export class GameScene extends Phaser.Scene {
         } catch (err) {
           /* storage may be off */
         }
-        if (this.wonBefore)
-          this.time.delayedCall(5200, () => !this.over && this.toast('The Spark: ' + STORY.downHint, '#ffd866'));
+        // the choice is there on the very first run: most people only play once
+        this.time.delayedCall(
+          5200,
+          () => !this.over && this.banner(STORY.twoWays[0], STORY.twoWays[1], '#ffd866', null, true),
+        );
+        this.time.delayedCall(
+          9800,
+          () =>
+            !this.over && this.toast('The Spark: ' + (this.wonBefore ? STORY.downAgain : STORY.downHint), '#ffd866'),
+        );
       } else if (this.floor > STORY.goal && e.type === 'king') {
         this.banner(STORY.kingWin[0], STORY.kingWin[1], '#ffd866', null, true);
         try {
@@ -2846,6 +2874,7 @@ export class GameScene extends Phaser.Scene {
           label: () => 'Empty bag',
           fn: () => {
             for (const id of pl.items.slice()) pl.removeItem(id);
+            pl.bench = [];
             for (let i = 0; i < 2; i++) if (pl.gadget) pl.removeItem(pl.gadget);
             while (pl.guns.length > 1) pl.removeGun(pl.guns.length - 1);
           },
@@ -2860,8 +2889,12 @@ export class GameScene extends Phaser.Scene {
       pl.addGun(id);
       return;
     }
-    // two gadgets fit in the bag: a third one replaces the one in hand
-    if (ITEMS[id].use && pl.gadget && pl.gadget2) pl.removeItem(pl.gadget);
+    // two gadgets fit in the bag. Here a third one waits its turn, so picking it switches nothing off.
+    if (ITEMS[id].use && pl.gadget && pl.gadget2) {
+      pl.bench.push({ id, cd: 0, max: ITEMS[id].cd! });
+      pl.checkCombos();
+      return;
+    }
     pl.addItem(id);
   }
   /** Everything the run carries right now, as it would be handed to the next level. */
@@ -3296,8 +3329,8 @@ export class GameScene extends Phaser.Scene {
       if (this.floor > STORY.goal) this.spawnThrone(spot.x + 60, spot.y);
       else {
         this.spawnLift(spot.x + 60, spot.y);
-        // escaped before? Then a second lift goes back down, for the ones still in the yard
-        if (this.floor === STORY.goal && this.wonBefore) this.spawnLift(spot.x + 124, spot.y, true);
+        // at the gate a second lift goes down, for the ones still in the yard
+        if (this.floor === STORY.goal) this.spawnLift(spot.x + 124, spot.y, true);
       }
       return;
     }
@@ -4200,18 +4233,26 @@ export class GameScene extends Phaser.Scene {
         },
       });
       spr.setFrame(F + 'on');
-      this.tweens.add({ targets: beam, alpha: 0.22, duration: 400 });
-      this.tweens.add({ targets: pool, alpha: 0.26, duration: 400 });
+      this.tweens.add({ targets: beam, alpha: last ? 0.36 : 0.22, duration: 400 });
+      this.tweens.add({ targets: pool, alpha: last ? 0.36 : 0.26, duration: 400 });
+      if (last) {
+        // at the gate the two lifts say where they go, and an arrow bobs over each
+        const col = down ? '#ffd866' : '#7ef4ff';
+        ptext(this, Math.round(x), Math.round(y - 44), down ? 'THE OTHERS' : 'WAY OUT', {
+          px: 1,
+          color: col,
+        })
+          .setOrigin(0.5)
+          .setDepth(D.OVER);
+        const arrow = ptext(this, Math.round(x), Math.round(y - 32), down ? 'v' : '^', { px: 1, color: col })
+          .setOrigin(0.5)
+          .setDepth(D.OVER);
+        this.tweens.add({ targets: arrow, y: arrow.y + (down ? 4 : -4), duration: 420, yoyo: true, repeat: -1 });
+      }
       const left = STORY.goal - this.floor;
-      if (!down)
-        this.toast(
-          last
-            ? this.wonBefore
-              ? 'The front gate is open.  The amber lift goes back down'
-              : 'The front gate is open.  Step on the lift to leave'
-            : 'Lift powered.  ' + left + (left === 1 ? ' level' : ' levels') + ' to the front gate',
-          '#7ef4ff',
-        );
+      // (at the gate a banner explains the two lifts instead)
+      if (!down && !last)
+        this.toast('Lift powered.  ' + left + (left === 1 ? ' level' : ' levels') + ' to the front gate', '#7ef4ff');
     });
     this.addInteract({
       x,
@@ -4379,7 +4420,7 @@ export class GameScene extends Phaser.Scene {
       return this.dare.state === 'live' ? 'Dare: do not get hit' : 'Dare: next room, no hits';
     const room = this.level.rooms.find((r) => r.type === 'boss');
     if (room && room.state === 'cleared')
-      return this.floor > STORY.goal ? 'Take the throne' : last ? 'Leave by the front gate' : 'Ride the lift up';
+      return this.floor > STORY.goal ? 'Take the throne' : last ? 'Pick a lift: up or down' : 'Ride the lift up';
     if (room && (room.known || room.seen)) return 'Beat the boss';
     return 'Find the boss room';
   }

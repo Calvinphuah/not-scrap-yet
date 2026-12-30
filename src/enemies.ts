@@ -1062,11 +1062,13 @@ function copierAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
         k = 1 - e.timer / 3.3;
       const bar = (y: number, hot: boolean) => {
         if (!hot) {
-          sc.laserG.lineStyle(2, 0x7ef4ff, 0.35 + 0.35 * Math.abs(Math.sin(e.t * 20))).lineBetween(x0, y, x1, y);
+          sc.laserG.lineStyle(2, 0xff4d6d, 0.35 + 0.35 * Math.abs(Math.sin(e.t * 20))).lineBetween(x0, y, x1, y);
           return;
         }
-        sc.laserG.lineStyle(7, 0x7ef4ff, 0.3).lineBetween(x0, y, x1, y);
-        sc.laserG.lineStyle(3, 0xffffff, 0.95).lineBetween(x0, y, x1, y);
+        // red, like every other beam that hurts
+        sc.laserG.lineStyle(9, 0xff2d55, 0.3).lineBetween(x0, y, x1, y);
+        sc.laserG.lineStyle(4, 0xff4d6d, 0.95).lineBetween(x0, y, x1, y);
+        sc.laserG.lineStyle(1, 0xffe0e6, 0.95).lineBetween(x0, y, x1, y);
         if (pl.vulnerable() && Math.abs(pl.y - 7 - y) < 5) sc.hurtPlayer(1, pl.x, y);
       };
       const warn = 0.24; // the first part only shows where the bars start

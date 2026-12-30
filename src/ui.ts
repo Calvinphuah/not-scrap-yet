@@ -937,7 +937,11 @@ export class UIScene extends Phaser.Scene {
     y += Math.ceil(pl.guns.length / 11) * 50 + 12;
     this.invItemsL.setPosition(32, y);
     y += 22;
-    const bag = (pl.gadget ? [pl.gadget] : []).concat(pl.gadget2 ? [pl.gadget2.id] : [], pl.items); // the gadget sits first, with a gold frame
+    const bag = (pl.gadget ? [pl.gadget] : []).concat(
+      pl.gadget2 ? [pl.gadget2.id] : [],
+      pl.bench.map((b) => b.id),
+      pl.items,
+    ); // the gadget sits first, with a gold frame
     bag.forEach((id, i) => slot(id, 32 + (i % 11) * 50, y + Math.floor(i / 11) * 50, id === pl.gadget));
     this.invEmpty.setText(bag.length ? '' : 'None yet. Chests and the shop have them.').setPosition(32, y + 2);
     y += bag.length ? Math.ceil(bag.length / 11) * 50 + 12 : 34;
@@ -1089,6 +1093,29 @@ export class UIScene extends Phaser.Scene {
       return t;
     };
     this.mapHint = T(W - 32, 50, '', { color: DIM }).setOrigin(1, 0.5);
+    // what the colours and marks mean, in one line under the heading
+    let lx = 178;
+    const key = (draw: (x: number, y: number) => void, word: string) => {
+      draw(lx, 50);
+      const t = T(lx + 18, 50, word, { color: DIM }).setOrigin(0, 0.5);
+      lx += 18 + t.width + 16;
+    };
+    const box = (col: number) => (x: number, y: number) => {
+      g.fillStyle(col, 1).fillRect(x, y - 6, 14, 12);
+      g.fillStyle(0x232b40, 1).fillRect(x + 2, y - 4, 10, 8);
+    };
+    key(box(ROOM_COL.combat), 'Room');
+    key(box(ROOM_COL.shop), 'Shop');
+    key(box(ROOM_COL.treasure), 'Chest');
+    key(box(ROOM_COL.game), 'Game');
+    key(box(ROOM_COL.bonus), 'Ambush');
+    key(box(ROOM_COL.boss), 'Boss');
+    key((x, y) => {
+      g.fillStyle(0x8cf08a, 1);
+      for (let i = 0; i < 3; i++) g.fillRect(x + 1 + i * 2, y - 1 + i * 2, 2, 4);
+      for (let i = 0; i < 5; i++) g.fillRect(x + 5 + i * 2, y + 3 - i * 2, 2, 4);
+    }, 'Cleared');
+    key((x, y) => c.add(this.txt(x + 7, y, '?', { outline: false, color: DIM }).setOrigin(0.5)), 'Not seen');
     this.mapMsg = T(W / 2, H - 40, '', { color: GOLD }).setOrigin(0.5);
     this.mapLegend = T(W / 2 + 10, H - 64, 'You can jump to rooms with this mark.   Dim rooms: clear them first.', {
       color: '#7ef4ff',
@@ -1662,7 +1689,12 @@ export class UIScene extends Phaser.Scene {
     for (const im of this.overIcons || []) im.destroy();
     const ids = pl.guns
       .map((gn) => gn.id)
-      .concat(pl.gadget ? [pl.gadget] : [], pl.gadget2 ? [pl.gadget2.id] : [], pl.items)
+      .concat(
+        pl.gadget ? [pl.gadget] : [],
+        pl.gadget2 ? [pl.gadget2.id] : [],
+        pl.bench.map((b) => b.id),
+        pl.items,
+      )
       .filter((id, i, all) => all.indexOf(id) === i)
       .slice(0, 22);
     this.overIcons = ids.map((id, i) =>

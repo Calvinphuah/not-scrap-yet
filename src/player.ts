@@ -38,7 +38,22 @@ const GADGET_FLASH: Record<string, [number, number, number]> = {
   discoball: [0xff5d8f, 0.25, 400],
 };
 /** gadgets that would be wasted in an empty room */
-const NEEDS_ENEMIES = ['storm', 'cryo', 'bigred', 'discoball', 'mech', 'mouse', 'copier'];
+// gadgets that only matter in a fight: a stray press with nobody about does not spend them.
+// (The Blink Belt is left out: it is also a way to get about.)
+const NEEDS_ENEMIES = [
+  'storm',
+  'cryo',
+  'bigred',
+  'discoball',
+  'mech',
+  'mouse',
+  'copier',
+  'stopwatch',
+  'turret',
+  'odcell',
+  'shieldgen',
+  'airstrike',
+];
 const PARTY = [0xff5d8f, 0xffd24a, 0x5df0a0, 0x5db8ff, 0xc77dff];
 const SHELL_KINDS: Record<string, number> = { bolt: 1, rivet: 1, pellet: 1, seven: 1 };
 const FLASH_TINT: Record<string, number> = {
@@ -120,6 +135,8 @@ export class Player {
   luckySpin = false;
   /** Steady Hands: how long you have stood still */
   stillT = 0;
+  /** The test room only: gadgets past the two that fit. The swap key goes round them all. */
+  bench: SpareGadget[] = [];
   /** Heavy Wallet: how many full 20s of scrap counted towards damage the last time it was worked out */
   walletN = 0;
   whoopee = false;
@@ -375,6 +392,7 @@ export class Player {
     return (
       this.gadget === id ||
       (this.gadget2 && this.gadget2.id === id) ||
+      this.bench.some((b) => b.id === id) ||
       this.items.includes(id) ||
       this.guns.some((g) => g.id === id)
     );
@@ -474,7 +492,12 @@ export class Player {
   swapGadget() {
     const g2 = this.gadget2;
     if (!g2 || !this.gadget) return;
-    this.gadget2 = { id: this.gadget, cd: this.gadgetCd, max: this.gadgetMax };
+    const was = { id: this.gadget, cd: this.gadgetCd, max: this.gadgetMax };
+    // the test room: the swap key goes round every gadget you picked
+    if (this.bench.length) {
+      this.bench.push(was);
+      this.gadget2 = this.bench.shift()!;
+    } else this.gadget2 = was;
     this.gadget = g2.id;
     this.gadgetCd = g2.cd;
     this.gadgetMax = g2.max;
@@ -559,9 +582,11 @@ export class Player {
       this.gadget = spare ? spare.id : null;
       this.gadgetCd = spare ? spare.cd : 0;
       this.gadgetMax = spare ? spare.max : 0;
-      this.gadget2 = null;
+      this.gadget2 = this.bench.shift() || null;
     } else if (this.gadget2 && this.gadget2.id === id) {
-      this.gadget2 = null;
+      this.gadget2 = this.bench.shift() || null;
+    } else if (this.bench.some((b) => b.id === id)) {
+      this.bench = this.bench.filter((b) => b.id !== id);
     } else {
       const i = this.items.indexOf(id);
       if (i < 0) return false;
@@ -1359,6 +1384,10 @@ export class Player {
       count = 4;
       spread = 12;
     }
+    if (id === 'icefork' && C.has('trident')) {
+      count = 5;
+      spread = 34;
+    }
     if (id === 'nova' && C.has('supernova')) count *= 2;
     if (id === 'confetti' && C.has('bigparty')) count *= 2;
     if (id === 'glove' && C.has('onetwo')) {
@@ -1564,6 +1593,19 @@ export class Player {
       if (id === 'ricochet') {
         o.tint = 0xc9a4f5;
         if (C.has('bankroll')) o.trick = 1.4;
+      }
+      if (id === 'pinball') {
+        o.tint = 0xdfe6f2;
+        o.scale = 1.4;
+        if (C.has('tilt')) o.trick = 1.3;
+      }
+      if (id === 'dozer') {
+        o.tint = 0xffc93c;
+        if (C.has('roadworks')) o.pierce = 1;
+        if (C.has('snowplough')) {
+          o.chill = 1;
+          o.tint = 0xc9f0ff;
+        }
       }
       if (id === 'bolter' && C.has('skewer')) o.pierce = 99;
       if (id === 'nailrack' && C.has('nailstorm')) o.pierce = 99;
@@ -1902,7 +1944,8 @@ export class Player {
     if (this.hatSpr)
       this.hatSpr
         .setVisible(hat && !rollF)
-        .setPosition(this.spr.x, this.spr.y - 7)
+        // down on the head, over the antenna, and it dips with the robot's step (it used to hang above the head)
+        .setPosition(this.spr.x, this.spr.y - 4 + (/^bot(_i1|0|2)$/.test(this.spr.frame.name) ? 1 : 0))
         .setDepth(this.y + 0.2)
         .setAlpha(this.spr.alpha);
     // Turtle Shell: it sits on your back, so you can see which side is safe. Faint while it recovers.
