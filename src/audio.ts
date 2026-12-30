@@ -37,7 +37,7 @@ export function initAudio() {
     master.gain.value = LEVELS[vol];
     master.connect(soft);
     musicGain = ctx.createGain();
-    musicGain.gain.value = 0.1;
+    musicGain.gain.value = MUSIC_LEVELS[musicVol];
     musicGain.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -48,12 +48,17 @@ export function initAudio() {
   }
 }
 const LEVELS = [0, 0.14, 0.26, 0.42];
+/** how loud the music is next to the other sounds: off, low, medium, high */
+const MUSIC_LEVELS = [0, 0.1, 0.2, 0.34];
+let musicVol = 2;
 export const VOL_NAMES = ['Off', 'Low', 'Medium', 'High'];
 let vol = 2;
 try {
   const v = localStorage.getItem('scrapvault.vol');
   if (v !== null && LEVELS[+v] !== undefined) vol = +v;
   musicOn = localStorage.getItem('scrapvault.music') !== '0';
+  const mv = localStorage.getItem('scrapvault.musicVol');
+  if (mv !== null && MUSIC_LEVELS[+mv] !== undefined && +mv > 0) musicVol = +mv;
 } catch (e) {
   /* storage may be off */
 }
@@ -80,6 +85,20 @@ export function setMusic(on: boolean) {
   }
 }
 export const getMusic = () => musicOn;
+/** Music loudness: 0 is off, then low, medium, high. */
+export function setMusicLevel(i: number) {
+  if (i > 0 && MUSIC_LEVELS[i] !== undefined) {
+    musicVol = i;
+    if (musicGain) musicGain.gain.value = MUSIC_LEVELS[i];
+    try {
+      localStorage.setItem('scrapvault.musicVol', String(i));
+    } catch (e) {
+      /* private mode: the choice lasts until the page closes */
+    }
+  }
+  setMusic(i > 0);
+}
+export const getMusicLevel = () => (musicOn ? musicVol : 0);
 export function toggleMute() {
   setVolume(muted ? 2 : 0);
   return muted;

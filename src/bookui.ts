@@ -213,9 +213,22 @@ export function openBook(scene: Phaser.Scene, onClose: () => void, tools?: BookT
           cell = { id, x: GRID_X + Math.floor(i / rows) * colW, y: GRID_Y + (i % rows) * rowH, w: colW - 2, h: rowH };
         // column by column on screen, but the arrow keys expect row by row: keep the list in screen order
         cells.push(cell);
-        const t = ptext(scene, cell.x + 3, cell.y + rowH / 2, has ? COMBOS[id].name : '? ? ?', {
+        // not found yet: the parts you already know are named, so you can see what to look for
+        const known = COMBOS[id].req.map((r) => (seen(GUNS[r] ? 'guns' : 'items', r) ? itemName(r) : '')),
+          hint = known.some(Boolean)
+            ? known.map((n) => (known.every(Boolean) ? n.split(' ')[0] : n) || '?').join(' + ')
+            : '? ? ?';
+        const t = ptext(scene, cell.x + 3, cell.y + rowH / 2, has ? COMBOS[id].name : hint, {
           outline: false,
-          color: tools ? (tools.holds('combos', id) ? GOLD : '#b9c5d9') : has ? CYAN : '#566078',
+          color: tools
+            ? tools.holds('combos', id)
+              ? GOLD
+              : '#b9c5d9'
+            : has
+              ? CYAN
+              : hint === '? ? ?'
+                ? '#566078'
+                : '#8a94ad',
         }).setOrigin(0, 0.5);
         page.add(t);
       });

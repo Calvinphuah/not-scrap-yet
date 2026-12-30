@@ -2137,7 +2137,7 @@ export const ENEMY_TIPS: Record<string, string> = {
   mortar: 'Stays back and lobs three shells at where you stand. Watch the rings on the floor and keep walking.',
   burst: 'Throws a slow orb that bursts into shards where it lands. Do not stand where it is going.',
   orbit: 'Three orbs circle it, swinging wide and close. Shoot it from outside the ring, and back off when it widens.',
-  snapper: 'A locked chest that bites. It creeps, then lunges. Beat it and the prize is still yours.',
+  snapper: 'A chest that bites. It shudders and shows teeth now and then: shoot it first. Beat it for the prize.',
   pylon: 'Holds up a boss shield. Break every pylon and the boss is stunned for a moment.',
   boss: 'Spirals, rings and crosses of shots, and it calls for help. Keep circling it.',
   boss2: 'Curling rings, a wall of shots with one gap, and slow orbs that bounce. Look for the gap.',

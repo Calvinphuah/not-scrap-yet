@@ -622,6 +622,8 @@ export interface Pet {
   wx?: number;
   wy?: number;
   wT?: number;
+  /** how long it has been pushing against a wall */
+  stuck?: number;
 }
 
 export interface Buddy {

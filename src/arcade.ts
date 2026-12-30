@@ -36,6 +36,10 @@ export interface Play {
   /** Target Range: the gun you held before the round, and the firing line you must stay behind */
   gunWas: number;
   line: number;
+  /** Target Range: the fence along that line, and the range gun with the upgrade level it had before */
+  fence?: Phaser.GameObjects.Graphics;
+  plug?: { lvl?: number };
+  plugLvl?: number;
   done: (prize: RarityId | null) => void;
 }
 
@@ -108,6 +112,61 @@ const CLAW_TOP = 53, // height of the rail above the foot of the cabinet
   LEFT = -40,
   RIGHT = 56;
 
+/** The claw room is an arcade: a rug, a row of old cabinets along the back wall and a string of lights. Looks only. */
+function dressArcade(sc: GameScene, r: Room, cx: number) {
+  const g = sc.add.graphics().setDepth(D.DECAL + 1),
+    mx = px(r.mx),
+    my = px(r.my) + 10,
+    rw = 9 * TILE,
+    rh = 4 * TILE;
+  // the rug
+  g.fillStyle(0x2c1c44, 0.9).fillRect(mx - rw / 2, my - rh / 2, rw, rh);
+  g.fillStyle(0x6a3f9a, 1);
+  g.fillRect(mx - rw / 2, my - rh / 2, rw, 2).fillRect(mx - rw / 2, my + rh / 2 - 2, rw, 2);
+  g.fillRect(mx - rw / 2, my - rh / 2, 2, rh).fillRect(mx + rw / 2 - 2, my - rh / 2, 2, rh);
+  g.fillStyle(0xcb8dff, 0.45);
+  g.fillRect(mx - rw / 2 + 5, my - rh / 2 + 5, rw - 10, 1).fillRect(mx - rw / 2 + 5, my + rh / 2 - 6, rw - 10, 1);
+  for (let x = mx - rw / 2 + 16; x < mx + rw / 2 - 12; x += 16) {
+    g.fillStyle(0xffd76a, 0.5).fillRect(x, my - 1, 2, 2);
+    g.fillStyle(0xcb8dff, 0.35)
+      .fillRect(x - 2, my - 1, 2, 2)
+      .fillRect(x + 2, my - 1, 2, 2);
+    g.fillRect(x, my - 3, 2, 2).fillRect(x, my + 1, 2, 2);
+  }
+  // old cabinets along the back wall, wherever the claw machine and a door leave room
+  const door = r.doors.some((d) => d.dir === 'n'),
+    COLS = [0x7ef4ff, 0xff7aa8, 0x8cf08a, 0xffd76a, 0xcb8dff],
+    base = (r.y + 1) * TILE + 12;
+  let k = 0;
+  for (let tx = r.x + 1; tx <= r.x + r.w - 2; tx += 2) {
+    const x = px(tx);
+    if (Math.abs(x - cx) < 84 || (door && Math.abs(x - mx) < 40)) continue;
+    const col = COLS[k++ % COLS.length],
+      c = sc.add.graphics().setDepth(base);
+    c.fillStyle(0x0b0e16, 0.45).fillRect(x - 8, base - 2, 16, 4);
+    c.fillStyle(0x232a3d, 1).fillRect(x - 7, base - 26, 14, 26);
+    c.fillStyle(0x161b29, 1).fillRect(x + 4, base - 26, 3, 26);
+    c.fillStyle(col, 1).fillRect(x - 6, base - 25, 12, 3);
+    c.fillStyle(0x0b0e16, 1).fillRect(x - 5, base - 20, 10, 9);
+    c.fillStyle(col, 0.85).fillRect(x - 4, base - 19, 8, 7);
+    c.fillStyle(0xffffff, 0.5).fillRect(x - 3, base - 18, 2, 1);
+    c.fillStyle(0x3a4460, 1).fillRect(x - 7, base - 10, 14, 3);
+    c.fillStyle(0xff4d6d, 1).fillRect(x - 4, base - 12, 1, 2);
+    c.fillStyle(0xffd76a, 1).fillRect(x + 1, base - 10, 2, 1);
+    c.fillStyle(0xc98a1e, 1).fillRect(x - 1, base - 5, 2, 2);
+    solid(sc, tx, r.y, tx, r.y + 1);
+    const gl = glow(sc, x, base - 4, col, 1.5, 0.2);
+    sc.tweens.add({ targets: gl, alpha: 0.1, duration: 500 + k * 130, yoyo: true, repeat: -1 });
+  }
+  // a string of coloured bulbs across the back wall
+  const y = r.y * TILE - 5,
+    s = sc.add.graphics().setDepth(r.y * TILE + 1);
+  s.fillStyle(0x0b0e16, 0.9).fillRect(r.x * TILE + 4, y, r.w * TILE - 8, 1);
+  for (let x = r.x * TILE + 8, i = 0; x < (r.x + r.w) * TILE - 6; x += 10, i++) {
+    s.fillStyle(COLS[i % COLS.length], 1).fillRect(x, y + 1, 2, 2);
+    s.fillStyle(COLS[i % COLS.length], 0.25).fillRect(x - 1, y, 4, 4);
+  }
+}
 function setupClaw(sc: GameScene, r: Room) {
   // against the back wall, and out of the way if there is a door in it
   const cx = px(r.mx) - (r.doors.some((d) => d.dir === 'n') ? 5 * TILE : 0),
@@ -120,6 +179,7 @@ function setupClaw(sc: GameScene, r: Room) {
   glow(sc, cx, by + 2, 0xcb8dff, 3.4, 0.3);
   solid(sc, Math.floor((cx - 62) / TILE), r.y, Math.floor((cx + 62) / TILE), r.y + 1);
   sign(sc, cx, by - 78, r);
+  dressArcade(sc, r, cx);
   const c: Claw = {
     cx,
     by,
@@ -573,9 +633,34 @@ function begin(sc: GameScene, r: Room, kind: Play['kind'], secs: number, done: P
       gun.ammo = GUNS[gun.id].ammo;
       if (!gun.out) gun.clip = pl.clipSize(gun.id);
     }
-    const plug = pl.guns.findIndex((gun) => gun.id === 'sparkplug');
-    if (plug >= 0) pl.switchTo(plug, true);
-    sc.toast('Stay behind the line.  Range gun: no reloading', GAMES.range.color);
+    const plug = pl.guns.findIndex((gun) => gun.id === 'sparkplug'),
+      p = sc.play;
+    if (plug >= 0) {
+      // your upgrades still count: the range gun borrows the level of the gun you were holding
+      const mine = pl.guns[plug];
+      p.plug = mine;
+      p.plugLvl = mine.lvl;
+      mine.lvl = Math.max(mine.lvl || 0, pl.gun.lvl || 0);
+      pl.switchTo(plug, true);
+    }
+    // a fence comes up along the line, so it is plain where you have to stay
+    const x0 = r.x * TILE + 6,
+      x1 = (r.x + r.w) * TILE - 6,
+      g = sc.add.graphics().setPosition(0, p.line - 9);
+    g.setDepth(p.line - 9);
+    g.fillStyle(0x0b0e16, 0.5).fillRect(x0, 0, x1 - x0, 2);
+    g.fillStyle(0x333b52, 1).fillRect(x0, -9, x1 - x0, 2);
+    g.fillStyle(0x8a94ad, 1).fillRect(x0, -9, x1 - x0, 1);
+    g.fillStyle(0x333b52, 1).fillRect(x0, -4, x1 - x0, 2);
+    for (let x = x0; x <= x1 - 3; x += 16) {
+      g.fillStyle(0x5a6680, 1).fillRect(x, -12, 3, 13);
+      g.fillStyle(0xffd76a, 1).fillRect(x, -13, 3, 2);
+    }
+    g.setScale(1, 0);
+    sc.tweens.add({ targets: g, scaleY: 1, duration: 260, ease: 'Back.easeOut' });
+    p.fence = g;
+    sfx('door');
+    sc.toast('Shoot from behind the fence.  Range gun: no reloading', GAMES.range.color);
   }
 }
 function end(sc: GameScene, prize: RarityId | null) {
@@ -584,6 +669,9 @@ function end(sc: GameScene, prize: RarityId | null) {
   for (const e of sc.enemies) if (!e.dead && e.type === 'target') dropTarget(e);
   sc.bullets.clearEnemy(pl.x, pl.y, 99999);
   if (p.kind === 'range') {
+    if (p.plug) p.plug.lvl = p.plugLvl;
+    const fence = p.fence;
+    if (fence) sc.tweens.add({ targets: fence, scaleY: 0, duration: 200, onComplete: () => fence.destroy() });
     pl.switchTo(p.gunWas, true);
     // the ammo was on the house
     for (const a of p.ammo) {

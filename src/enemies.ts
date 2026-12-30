@@ -1017,6 +1017,8 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
       sc.hitEnemy(e, 14 * pl.dmgMul, null, true);
       if (e.dead) return;
     }
+  } else if (e.type === 'snapper' && e.stun > 0) {
+    // a Snapper that is still getting up cannot bite yet
   } else if (e.frozenT <= 0 && e.bubbleT <= 0 && pl.vulnerable() && !e.air && (e.type !== 'snatch' || pl.scrap <= 0)) {
     const cx = pl.x - e.x,
       cy = pl.y - 6 - (e.y - e.oy),
@@ -1202,15 +1204,17 @@ function timekeeperAI(sc: GameScene, e: Enemy, dt: number) {
       }
       break;
     case 'hands': {
+      // (the fast half has a third hand, so it shows its warning lines for longer)
       const total = phase2 ? 6 : 5,
-        hot = total - e.timer > 0.9;
+        hot = total - e.timer > (phase2 ? 1.4 : 0.9);
       if (hot) {
         e.aim! += e.strafe * (phase2 ? 1.3 : 1.05) * dt;
         e.spin! -= e.strafe * 0.62 * dt;
       }
       clockHand(sc, e, e.aim!, 200, hot);
       clockHand(sc, e, e.spin!, 112, hot);
-      if (phase2) clockHand(sc, e, e.aim! + Math.PI, 112, hot);
+      // the stub behind the long hand: short, so the far side of the room stays open
+      if (phase2) clockHand(sc, e, e.aim! + Math.PI, 64, hot);
       done();
       break;
     }
@@ -2028,8 +2032,15 @@ function bossExtras(sc: GameScene, e: Enemy, dt: number) {
     const room = sc.activeRoom || sc.curRoom,
       n = e.gates.length ? 2 : 3;
     for (let i = 0; i < n; i++) {
-      const p = sc.randomSpot(room!, 56),
-        py = spawnEnemy(sc, 'pylon', p.x, p.y);
+      // never tucked in behind the boss, where your shots cannot reach, and never two in one place
+      let p = sc.randomSpot(room!, 56);
+      for (let k = 0; k < 40; k++) {
+        const far = Math.hypot(p.x - e.x, p.y - e.y) > 96,
+          apart = e.pylons!.every((o) => Math.hypot(p.x - o.x, p.y - o.y) > 70);
+        if (far && apart) break;
+        p = sc.randomSpot(room!, 56);
+      }
+      const py = spawnEnemy(sc, 'pylon', p.x, p.y);
       py.stun = 0;
       e.pylons!.push(py);
       py.aura = sc.add

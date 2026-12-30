@@ -123,6 +123,9 @@ interface Chest {
   /** the padlock on a chest that needs a key */
   lock?: Image;
   lockEv?: Phaser.Time.TimerEvent;
+  /** a Snapper in disguise, and the time until it next gives itself away */
+  snap?: boolean;
+  snapT?: number;
 }
 
 interface SlotMachine {
@@ -205,6 +208,7 @@ export class GameScene extends Phaser.Scene {
   idleT = 0;
   /** bricks left in the hidden room's doorway, the room that doorway is in, and where the bricks stand */
   cracks = 0;
+  snaps: Chest[] = [];
   crackRoom = -1;
   crackAt: { x: number; y: number }[] = [];
   /** the laser vault of this level, if it has one */
@@ -327,6 +331,7 @@ export class GameScene extends Phaser.Scene {
     this.near = null;
     this.pending = 0;
     this.waves = [];
+    this.snaps = [];
     this.cracks = 0;
     this.crackRoom = -1;
     this.crackAt = [];
@@ -855,6 +860,11 @@ export class GameScene extends Phaser.Scene {
         tx = pl.x + (away ? 0 : p.wx) + Math.cos(p.t * 1.3) * 5;
         ty = pl.y - 26 + (away ? 0 : p.wy!) + Math.sin(p.t * 2.6) * 3;
         speed = away ? 230 : 80;
+        // (it does not fly into the walls either)
+        if (this.solidAt(tx, ty + 22) === 1) {
+          tx = pl.x;
+          ty = pl.y - 26;
+        }
       } else {
         // ground pets: find something to bite, else trot along behind you
         if (p.tgt && (p.tgt.dead || !p.tgt.live)) p.tgt = null;
@@ -936,9 +946,32 @@ export class GameScene extends Phaser.Scene {
         p.y = pl.y;
       } // left far behind (a teleport): catch up at once
       else if (d > 0.5) {
-        const st = Math.min(d, speed * dt);
-        p.x += (dx / d) * st;
-        p.y += (dy / d) * st;
+        const st = Math.min(d, speed * dt),
+          sx = (dx / d) * st,
+          sy = (dy / d) * st;
+        if (!p.sh) {
+          p.x += sx;
+          p.y += sy;
+        } else {
+          // the ones that walk stay on the floor: they slide along a wall, never through it
+          const x0 = p.x,
+            y0 = p.y;
+          if (!this.boxSolid(p.x + sx, p.y - 3, 4, 3)) p.x += sx;
+          if (!this.boxSolid(p.x, p.y + sy - 3, 4, 3)) p.y += sy;
+          // boxed in behind something: after a moment it hops back to your side
+          // (the same if you got far ahead of it, through a teleport or a long corridor)
+          const lost = !p.tgt && Math.hypot(pl.x - p.x, pl.y - p.y) > 240;
+          p.stuck = Math.hypot(p.x - x0, p.y - y0) < st * 0.3 || lost ? (p.stuck || 0) + dt : 0;
+          if (p.stuck > (lost ? 0.6 : 1.1)) {
+            p.stuck = 0;
+            p.tgt = null;
+            p.wx = undefined;
+            this.fx.puff(p.x, p.y - 4, 0xb9c5d9, 3);
+            p.x = pl.x;
+            p.y = pl.y;
+            this.fx.puff(p.x, p.y - 4, 0xb9c5d9, 3);
+          }
+        }
         if (Math.abs(dx) > 1) p.spr.setFlipX(dx < 0);
       }
       p.spr
@@ -3326,7 +3359,7 @@ export class GameScene extends Phaser.Scene {
       this.fx.shake(500, 0.008);
       // its intro card. The boss stays out of sight, and cannot be hurt, until the card is gone.
       const f = this.floor;
-      e.hold = 2.05;
+      e.hold = 3.05;
       e.live = false;
       e.spr.setVisible(false);
       e.shadow.setVisible(false);
@@ -3642,7 +3675,76 @@ export class GameScene extends Phaser.Scene {
       color: R.css,
       use: () => this.openChest(c),
     });
+    // now and then a locked chest is a Snapper in disguise. It gives itself away: watch for the shudder and the teeth.
+    if (!free && this.floor >= 2 && Math.random() < 0.12) {
+      c.snap = true;
+      c.snapT = 1.2 + Math.random() * 1.5;
+      this.snaps.push(c);
+    }
     return c;
+  }
+  closeChest(c: Chest) {
+    c.opened = true;
+    this.removeInteract(c.it);
+    if (c.tag) c.tag.destroy();
+    if (c.sparkle) c.sparkle.remove();
+    if (c.lock) c.lock.destroy();
+    if (c.lockEv) c.lockEv.remove();
+  }
+  /** A chest that was a Snapper all along jumps up. Beat it and the prize is still yours. */
+  wakeSnapper(c: Chest, shot = false) {
+    if (!c.opened) this.closeChest(c);
+    this.tweens.killTweensOf(c.glow);
+    this.tweens.killTweensOf(c.spr);
+    c.glow.destroy();
+    c.shadow.destroy();
+    c.spr.destroy();
+    const e = spawnEnemy(this, 'snapper', c.x, c.y);
+    e.prize = { rarity: c.rarity, kind: c.kind };
+    e.hp = e.maxHp = 60 + this.floor * 22;
+    // it needs a moment to get up: time to step back, more if you were standing right at it
+    e.stun = shot ? 0.5 : 1.1;
+    sfx('squish');
+    this.fx.shake(160, 0.008);
+    this.fx.puff(c.x, c.y - 6, 0xa8703e, 8);
+    this.toast(
+      shot ? 'A Snapper! Beat it and the prize is yours.' : 'It was a Snapper! Step back, then beat it.',
+      '#ff7aa8',
+    );
+  }
+  /** Snappers in disguise: every few seconds one shudders and shows its teeth, and a shot wakes it from a safe way off. */
+  updateSnaps(dt: number) {
+    for (let i = this.snaps.length - 1; i >= 0; i--) {
+      const c = this.snaps[i];
+      if (c.opened) {
+        this.snaps.splice(i, 1);
+        continue;
+      }
+      if (Math.abs(c.x - this.player.x) > 300 || Math.abs(c.y - this.player.y) > 190) continue;
+      c.snapT! -= dt;
+      if (c.snapT! <= 0) {
+        c.snapT = 2.6 + Math.random() * 2.2;
+        const parts = c.lock ? [c.spr, c.lock] : [c.spr];
+        this.tweens.add({ targets: parts, angle: { from: -6, to: 6 }, duration: 55, yoyo: true, repeat: 3 });
+        this.time.delayedCall(450, () => parts.forEach((p) => p.active && p.setAngle(0)));
+        const g = this.add.graphics().setDepth(c.y + 0.2);
+        g.fillStyle(0x1a0d12, 1).fillRect(c.x - 6, c.y - 9, 12, 3);
+        g.fillStyle(0xfff4e0, 1);
+        for (let k = 0; k < 4; k++) g.fillRect(c.x - 6 + k * 3, c.y - 9, 2, 1).fillRect(c.x - 5 + k * 3, c.y - 7, 2, 1);
+        g.fillStyle(0xff4d6d, 1)
+          .fillRect(c.x - 5, c.y - 12, 2, 1)
+          .fillRect(c.x + 3, c.y - 12, 2, 1);
+        this.time.delayedCall(420, () => g.destroy());
+        this.fx.dustAt(c.x, c.y, 2);
+      }
+      if (this.activeRoom) continue;
+      for (const b of this.bullets.list)
+        if (b.active && b.friendly && Math.abs(b.x - c.x) < 9 && Math.abs(b.y - (c.y - 6)) < 9) {
+          this.bullets.impact(b, true);
+          this.wakeSnapper(c, true);
+          break;
+        }
+    }
   }
   openChest(c: Chest) {
     const pl = this.player;
@@ -3658,25 +3760,9 @@ export class GameScene extends Phaser.Scene {
       }
       pl.keys--;
     }
-    c.opened = true;
-    this.removeInteract(c.it);
-    if (c.tag) c.tag.destroy();
-    if (c.sparkle) c.sparkle.remove();
-    if (c.lock) c.lock.destroy();
-    if (c.lockEv) c.lockEv.remove();
-    // now and then a locked chest bites back. Beat it and the prize is still yours.
-    if (!c.free && !c.starter && this.floor >= 2 && !this.activeRoom && !c.loot && Math.random() < 0.12) {
-      this.tweens.killTweensOf(c.glow);
-      c.glow.destroy();
-      c.shadow.destroy();
-      c.spr.destroy();
-      const e = spawnEnemy(this, 'snapper', c.x, c.y);
-      e.prize = { rarity: c.rarity, kind: c.kind };
-      e.hp = e.maxHp = 60 + this.floor * 22;
-      sfx('squish');
-      this.fx.shake(160, 0.008);
-      this.fx.puff(c.x, c.y - 6, 0xa8703e, 8);
-      this.toast('It was a Snapper! Beat it and the prize is yours.', '#ff7aa8');
+    this.closeChest(c);
+    if (c.snap) {
+      this.wakeSnapper(c);
       return;
     }
     pl.stats.chests++;
@@ -4634,6 +4720,7 @@ export class GameScene extends Phaser.Scene {
     this.laserG.clear();
     this.orbPhase += 3.1 * dt;
     if (this.trap) this.runTrap(dt);
+    if (this.snaps.length) this.updateSnaps(dt);
     // standing about in a quiet room for a long while
     if (this.activeRoom || this.over || this.leaving || pl.vx || pl.vy) this.idleT = 0;
     else if ((this.idleT += dt) > 30) {

@@ -26,7 +26,17 @@ import {
   levelName,
 } from './data.js';
 import { SYMBOLS, cursorCss } from './art.js';
-import { sfx, isMuted, initAudio, setVolume, getVolume, VOL_NAMES, setMusic, getMusic, setIntensity } from './audio.js';
+import {
+  sfx,
+  isMuted,
+  initAudio,
+  setVolume,
+  getVolume,
+  VOL_NAMES,
+  setMusicLevel,
+  getMusicLevel,
+  setIntensity,
+} from './audio.js';
 import {
   ACTIONS,
   hit,
@@ -271,6 +281,7 @@ export class UIScene extends Phaser.Scene {
   banG!: Graphics;
   toastT!: PText;
   keyCap!: PText;
+  keyInk?: { id: string; x: number; y: number };
   promptT!: PText | null;
   promptCache!: Map<string, PText>;
   promptC!: Container;
@@ -413,7 +424,7 @@ export class UIScene extends Phaser.Scene {
     this.promptC = this.add.container(0, 0);
     this.promptCache = new Map();
     this.promptT = null;
-    this.keyCap = this.txt(0, 446, 'E', { outline: false, color: DARK }).setOrigin(0.5).setVisible(false);
+    this.keyCap = this.txt(0, 446, 'E', { outline: false, color: DARK }).setVisible(false);
     this.toastT = this.txt(W / 2, 196, '', { px: 4 })
       .setOrigin(0.5)
       .setAlpha(0);
@@ -708,8 +719,8 @@ export class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: logo, x: lx, duration: 300, delay: 170, ease: 'Cubic.easeOut' });
     this.tweens.add({ targets: [kick, sub], alpha: 1, duration: 200, delay: 430 });
     // while it holds, the picture drifts on a little, so the card never sits dead still
-    this.tweens.add({ targets: [pic, shade], x: '+=16', duration: 1300, delay: 400 });
-    this.time.delayedCall(1750, () => {
+    this.tweens.add({ targets: [pic, shade], x: '+=24', duration: 2300, delay: 400 });
+    this.time.delayedCall(2750, () => {
       this.tweens.add({ targets: [pic, shade], x: -220, duration: 200, ease: 'Cubic.easeIn' });
       this.tweens.add({ targets: [logo, kick, sub], x: W + 40, duration: 200, ease: 'Cubic.easeIn' });
       this.tweens.add({
@@ -720,6 +731,37 @@ export class UIScene extends Phaser.Scene {
         onComplete: () => all.forEach((o) => o.destroy()),
       });
     });
+  }
+  /**
+   * Puts the letter in the middle of its yellow key. The two fonts leave different room around a letter, so
+   * this goes by the pixels the letter really has, not by the size of its picture.
+   */
+  placeKey(cx: number, cy: number) {
+    const k = this.keyCap,
+      src = k.ptex,
+      id = src.width + 'x' + src.height;
+    if (this.keyInk?.id !== id) {
+      let x0 = src.width,
+        x1 = -1,
+        y0 = src.height,
+        y1 = -1;
+      try {
+        const d = src.context.getImageData(0, 0, src.width, src.height).data;
+        for (let y = 0; y < src.height; y++)
+          for (let x = 0; x < src.width; x++)
+            if (d[(y * src.width + x) * 4 + 3] > 40) {
+              x0 = Math.min(x0, x);
+              x1 = Math.max(x1, x);
+              y0 = Math.min(y0, y);
+              y1 = Math.max(y1, y);
+            }
+      } catch (e) {
+        /* no pixels to read: fall back to the middle of the picture */
+      }
+      if (x1 < 0) [x0, x1, y0, y1] = [0, src.width - 1, 0, src.height - 1];
+      this.keyInk = { id, x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 };
+    }
+    k.setPosition(cx - this.keyInk.x * k.scaleX, cy - this.keyInk.y * k.scaleY).setVisible(true);
   }
   banner(title: string, sub?: string | null, color = COPPER, icon: string | null = null, urgent = false) {
     if (urgent) {
@@ -1497,23 +1539,16 @@ export class UIScene extends Phaser.Scene {
       ),
     );
     T(X, 165, 'Music').setOrigin(0, 0.5);
-    btn(
-      X + 76,
-      152,
-      66,
-      26,
-      'On',
-      () => setMusic(true),
-      () => getMusic(),
-    );
-    btn(
-      X + 146,
-      152,
-      66,
-      26,
-      'Off',
-      () => setMusic(false),
-      () => !getMusic(),
+    VOL_NAMES.forEach((n, i) =>
+      btn(
+        X + 76 + i * 70,
+        152,
+        66,
+        26,
+        n,
+        () => setMusicLevel(i),
+        () => getMusicLevel() === i,
+      ),
     );
     T(X, 206, 'DODGE ROLL', { color: GOLD });
     btn(
@@ -2150,7 +2185,7 @@ export class UIScene extends Phaser.Scene {
         panel(this.promptG, x + 8, 436, 22, 20, { fill: 0xffd76a, alpha: 1 });
         this.promptG.fillStyle(0xc98a1e, 1).fillRect(x + 10, 452, 18, 2);
         this.promptT.setPosition(x + 40, 446);
-        this.keyCap.setPosition(x + 20, 444).setVisible(true);
+        this.placeKey(x + 19, 445);
       } else {
         if (this.promptT) this.promptT.setVisible(false);
         this.keyCap.setVisible(false);
