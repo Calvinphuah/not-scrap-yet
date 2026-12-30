@@ -4,17 +4,17 @@
 import type Phaser from 'phaser';
 import { VIEW_H, VIEW_W } from './data.js';
 
-/** drawn dots per grid pixel: 1 or 2 */
-export let RES = wanted();
-/** set when this computer turned out too slow for the finer drawing */
-let slow = false;
-/** the player can switch the finer drawing off in Settings */
+/** the player can switch the finer drawing off in Settings. (Read before RES below is worked out.) */
 let sharp = true;
 try {
   sharp = localStorage.getItem('scrapvault.sharp') !== '0';
 } catch {
   /* storage may be off */
 }
+/** drawn dots per grid pixel: 1 or 2 */
+export let RES = wanted();
+/** set when this computer turned out too slow for the finer drawing */
+let slow = false;
 const cams = new Map<Phaser.Cameras.Scene2D.Camera, number>();
 
 /** width of the picture on the real screen, in real dots */
@@ -75,6 +75,8 @@ export function watchRes(game: Phaser.Game) {
     frames = 0,
     bad = 0,
     before = 0,
+    top = 0, // the fastest this screen has shown the game: its refresh rate, more or less
+    beforeGame = false,
     done = false;
   game.events.on('poststep', () => {
     if (done) return;
@@ -86,23 +88,28 @@ export function watchRes(game: Phaser.Game) {
     t0 = now;
     frames = 0;
     // a hidden tab, or a stop of the whole page, says nothing about speed
-    if (document.hidden || dt > 4000 || !game.scene.isActive('Game')) {
+    if (document.hidden || dt > 4000) {
       bad = 0;
       return;
     }
+    top = Math.max(top, fps);
+    const inGame = game.scene.isActive('Game');
     if (before) {
-      // we stepped down: did it help? If not, the screen or battery saver is the limit, so go back
+      // we stepped down: did it help? If not, the screen or battery saver is the limit, so go back.
+      // (Only judged within one screen: the title and a fight cannot be compared. Then plain drawing stays.)
       done = true;
-      if (fps < before * 1.1 && sharp) {
+      if (inGame === beforeGame && fps < before * 1.1 && sharp) {
         slow = false;
         apply(game, wanted());
       }
       return;
     }
-    // (a healthy game runs at the screen's 60 or more: anything clearly under that is worth a try without)
-    bad = RES === 2 && fps < 54 ? bad + 1 : 0;
+    // a healthy game runs as fast as the screen shows it, 60 a second or more: clearly under that is worth a try
+    // without. The title screen counts too, so a slow computer is usually sorted out before the first room.
+    bad = RES === 2 && fps < Math.max(54, top * 0.9) ? bad + 1 : 0;
     if (bad >= 2) {
       before = fps;
+      beforeGame = inGame;
       slow = true;
       apply(game, 1);
     }

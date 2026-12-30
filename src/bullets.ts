@@ -396,6 +396,8 @@ export class Bullets {
         const hit = b.boom === 2 ? 0 : sc.solidAt(b.x, b.y);
         if (hit) {
           if (hit !== 1 && b.friendly) sc.damageProp(hit, b.dmg + b.exDmg);
+          // enemy shots set off barrels too (two of them do it). Crates are left alone: they are your cover and your loot
+          else if (hit !== 1 && hit.kind === 'barrel') sc.damageProp(hit, 3);
           if (b.boom === 1) {
             b.x = ox;
             b.y = oy;
