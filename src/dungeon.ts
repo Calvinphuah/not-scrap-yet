@@ -64,6 +64,7 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
     if (type === 'start') [w, h] = [15, 11];
     else if (type === 'treasure') [w, h] = [11, 9];
     else if (type === 'shop') [w, h] = [19, 11];
+    else if (type === 'game') [w, h] = [19, 13];
     else if (type === 'boss') [w, h] = [27, 17];
     else [w, h] = pick(COMBAT_SIZES);
     const room = {
@@ -120,6 +121,12 @@ export function generateFloor(rng: Rng, floorNum: number): Level {
     trunk.filter((r) => r.type === 'combat'),
   );
   if (!(bonus && branch('treasure', [bonus]))) branch('treasure', trunk); // second chest room, behind the ambush when it fits
+  // a room with a game in it: always on the first level, later on two levels out of three
+  if (rng() < (floorNum <= 1 ? 1 : 0.65) && !branch('game', trunk))
+    branch(
+      'game',
+      rooms.filter((r) => r.type !== 'boss'), // no space along the main path: behind another side room, then
+    );
 
   // Grid
   const W = GW * CW,

@@ -733,6 +733,101 @@ function slotMachine(g: Ctx, f: number) {
   r(g, P.steel, 21, 21, 2, 1);
   disc(g, P.red, 22.5, 12.5, 1.8);
 }
+/** The claw machine: a wide cabinet you look into. The rail is 56 px above the foot, the prizes lie 18 px above it. */
+function clawCabinet(g: Ctx) {
+  // the sign on top, with bulbs
+  r(g, P.purple2, 4, 0, 116, 12);
+  r(g, P.purple, 5, 1, 114, 3);
+  for (let i = 0; i < 19; i++) r(g, i % 2 ? P.goldHi : P.gold2, 8 + i * 6, 6, 2, 2);
+  // the case
+  r(g, '#1b1433', 0, 12, 124, 44);
+  r(g, '#261c47', 3, 14, 118, 26);
+  r(g, '#30245a', 3, 14, 118, 8);
+  for (let i = 0; i < 4; i++) r(g, '#2b2050', 26 + i * 26, 22, 2, 18);
+  // the rail
+  r(g, P.steel2, 3, 14, 118, 3);
+  r(g, P.steelHi, 3, 14, 118, 1);
+  // the heap of stuffing the prizes lie on
+  r(g, P.purple2, 22, 53, 99, 3);
+  for (let i = 0; i < 24; i++) r(g, [P.purple, P.redHi, P.cyan2][i % 3], 23 + i * 4, 52 + (i % 2), 3, 2);
+  // the chute, with a flap below
+  r(g, P.dk, 3, 40, 16, 16);
+  r(g, P.dk2, 3, 40, 16, 2);
+  r(g, P.steel, 19, 34, 2, 22);
+  // the base
+  r(g, P.purple2, 0, 56, 124, 16);
+  r(g, P.purple, 0, 56, 124, 2);
+  r(g, P.gold2, 0, 70, 124, 2);
+  r(g, P.dk3, 3, 59, 16, 10);
+  r(g, P.dk, 4, 60, 14, 8);
+  r(g, P.gold, 3, 58, 16, 1);
+  // coin slot, stick and button
+  r(g, P.dk3, 50, 59, 28, 10);
+  r(g, P.dk, 53, 61, 2, 6);
+  r(g, P.steelHi, 62, 60, 1, 6);
+  disc(g, P.red, 62.5, 60, 2);
+  disc(g, P.gold2, 72, 64.5, 3);
+  disc(g, P.goldHi, 72, 64, 2);
+  // corner posts
+  r(g, P.gold2, 0, 12, 3, 44);
+  r(g, P.gold, 0, 12, 1, 44);
+  r(g, P.gold2, 121, 12, 3, 44);
+  r(g, P.gold, 121, 12, 1, 44);
+}
+/** The shine on the glass, drawn over the claw and the prizes. */
+function clawGlass(g: Ctx) {
+  for (let y = 0; y < 40; y++) {
+    r(g, 'rgba(255,255,255,0.10)', 58 - y, 16 + y, 9, 1);
+    r(g, 'rgba(255,255,255,0.07)', 72 - y, 16 + y, 3, 1);
+  }
+}
+/** The Stress Test: a squat round machine with a warning ring and eight barrels. */
+function tester(g: Ctx, on: boolean) {
+  r(g, P.dk, 1, 26, 44, 9);
+  r(g, P.dk3, 2, 25, 42, 7);
+  for (let i = 0; i < 11; i++) r(g, i % 2 ? P.dk : P.amber, 2 + i * 4, 27, i === 10 ? 2 : 4, 4);
+  disc(g, P.steel2, 23, 17, 15);
+  disc(g, P.steel, 23, 15.5, 14);
+  disc(g, P.steelHi, 21, 12, 8);
+  disc(g, P.steel, 22, 14, 9);
+  // barrels
+  for (const [x, y] of [
+    [5, 14],
+    [37, 14],
+    [9, 23],
+    [33, 23],
+  ]) {
+    r(g, P.dk, x, y, 5, 5);
+    r(g, on ? P.redHi : P.dk3, x + 1, y + 1, 3, 3);
+  }
+  // the gauge in the middle
+  disc(g, P.dk, 23, 14.5, 7);
+  disc(g, on ? P.red : P.dk3, 23, 14.5, 5.5);
+  r(g, on ? P.cream : P.steel2, 22.5 | 0, 10, 2, 5);
+  // the lamp on top
+  r(g, P.dk3, 20, 1, 6, 2);
+  r(g, on ? P.redHi : P.red, 21, -1, 4, 3);
+}
+/** A target on a stick. */
+function target(g: Ctx, gold: boolean) {
+  r(g, P.wood2, 7, 14, 2, 5);
+  disc(g, gold ? P.gold2 : P.red, 8, 8, 8);
+  disc(g, gold ? P.goldHi : P.cream, 8, 8, 6);
+  disc(g, gold ? P.gold : P.red, 8, 8, 4);
+  disc(g, gold ? P.white : P.cream, 8, 8, 1.7);
+}
+/** The box with the big button that starts a game. */
+function gameBox(g: Ctx) {
+  r(g, P.dk3, 1, 8, 18, 14);
+  r(g, P.steel2, 1, 8, 18, 2);
+  r(g, P.steel, 3, 11, 14, 8);
+  r(g, P.dk2, 1, 20, 18, 2);
+  disc(g, P.red, 10, 14.5, 3.5);
+  disc(g, P.cream, 10, 14.5, 2);
+  r(g, P.dk, 4, 5, 12, 3);
+  r(g, P.gold2, 5, 2, 10, 4);
+  r(g, P.goldHi, 5, 1, 10, 3);
+}
 /** The lift: a 3-tile steel platform with a hazard border, railings, corner lamps and chevrons that light up. */
 function lift(g: Ctx, on: boolean, step: number) {
   // shadow, frame, deck
@@ -1693,6 +1788,13 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('pedestal', 16, 10, pedestal, P.out, true);
   s.add('slot0', 24, 32, (g) => slotMachine(g, 0), P.out, true);
   s.add('slot1', 24, 32, (g) => slotMachine(g, 1), P.out, true);
+  s.add('claw_cab', 124, 72, clawCabinet, P.out, false);
+  s.add('claw_glass', 124, 72, clawGlass, null);
+  s.add('tester0', 46, 36, (g) => tester(g, false), P.out, true);
+  s.add('tester1', 46, 36, (g) => tester(g, true), P.out, true);
+  s.add('target0', 16, 19, (g) => target(g, false), P.out, true);
+  s.add('target1', 16, 19, (g) => target(g, true), P.out, true);
+  s.add('game_box', 20, 22, gameBox, P.out, true);
   s.add('lift_off', 48, 46, (g) => lift(g, false, 0), P.out, true);
   s.add('lift_on', 48, 46, (g) => lift(g, true, 0), P.out, true);
   s.add('lift_on2', 48, 46, (g) => lift(g, true, 1), P.out, true);

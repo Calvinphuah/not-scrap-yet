@@ -2,7 +2,7 @@
 // What is stored: the level you are on and what you carry. The level itself is rebuilt when you come back.
 // Everything read back is checked against the game's own tables, because saved data can be edited by hand.
 
-import { GUNS, ITEMS, COMBOS, ENEMIES, STORY, VISITOR_WEIGHT } from './data.js';
+import { GUNS, ITEMS, COMBOS, ENEMIES, GAMES, STORY, VISITOR_WEIGHT } from './data.js';
 import type { GunSlot, RunCarry, RunStats, SpareGadget } from './types.js';
 
 const KEY = 'scrapvault.run';
@@ -105,9 +105,11 @@ export function checkRun(v: unknown): SavedRun | null {
     bossOrder = ids(c.bossOrder, ENEMIES, 20),
     shopSeen = ids(c.shopSeen ?? [], { ...GUNS, ...ITEMS }, 400),
     met = ids(c.met ?? [], VISITOR_WEIGHT, 20),
+    games = ids(c.games ?? [], GAMES, 20),
     st = stats(c.stats),
     gadget2 = spare(c.gadget2);
-  if (!items || !combos || !claimed || !bossOrder || !shopSeen || !met || !st || gadget2 === undefined) return null;
+  if (!items || !combos || !claimed || !bossOrder || !shopSeen || !met || !games || !st || gadget2 === undefined)
+    return null;
   if (items.some((id) => ITEMS[id].use)) return null; // gadgets live in the gadget slots, not the item list
 
   let gadget: string | null = null;
@@ -139,6 +141,7 @@ export function checkRun(v: unknown): SavedRun | null {
       bossOrder,
       shopSeen,
       met,
+      games,
     },
   };
 }

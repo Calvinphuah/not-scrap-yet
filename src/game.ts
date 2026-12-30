@@ -21,6 +21,8 @@ import {
   bossFor,
   newBossOrder,
   FORMS,
+  GAMES,
+  pickGame,
 } from './data.js';
 import { generateFloor } from './dungeon.js';
 import { T, SYMBOLS } from './art.js';
@@ -36,6 +38,8 @@ import type { Copy, Mouse } from './gadgets.js';
 import { fitCamera } from './res.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
 import type { Dare } from './npcs.js';
+import { moveTarget, setupArcade, strike, targetDown, updateArcade } from './arcade.js';
+import type { Claw, Play } from './arcade.js';
 import { saveRun, clearRun, setSandbox } from './save.js';
 import type { BookTools } from './bookui.js';
 import type { PText } from './ptext.js';
@@ -198,6 +202,14 @@ export class GameScene extends Phaser.Scene {
   /** the characters that showed up on earlier levels of this run, and the one on this level */
   met!: string[];
   visitorNow: string | null = null;
+  /** the game rooms of earlier levels, the game this level would have, and the one it really has (if the room fits) */
+  games: string[] = [];
+  gamePick = 'claw';
+  gameNow: string | null = null;
+  claw: Claw | null = null;
+  tester: Image | null = null;
+  /** the game that is running right now, with the doors shut */
+  play: Play | null = null;
   /** the gun and item shelves of this level's shop */
   shelves!: { item: ShopItem; swap: () => void }[];
   shopTags!: { tag: PText; cost: () => number; shown: number }[];
@@ -266,6 +278,8 @@ export class GameScene extends Phaser.Scene {
     this.shopSeen = (this.carry && this.carry.shopSeen) || [];
     this.met = (this.carry && this.carry.met) || [];
     this.visitorNow = null;
+    this.games = (this.carry && this.carry.games) || [];
+    this.gameNow = null;
     this.shelves = [];
     this.forceShift = (data && data.shift) || null;
   }
@@ -279,7 +293,7 @@ export class GameScene extends Phaser.Scene {
     this.grid = this.level.grid;
     this.pit = this.level.pit;
     this.ice = this.level.ice;
-    this.block = new Uint8Array(this.W * this.H); // 1 = gate, 2 = crate or barrel
+    this.block = new Uint8Array(this.W * this.H); // 1 = gate or machine, 2 = crate or barrel, 3 = stops walkers only
     this.props = new Map();
     this.enemies = [];
     this.pickups = [];
@@ -312,6 +326,10 @@ export class GameScene extends Phaser.Scene {
     this.camKX = 0;
     this.camKY = 0;
     this.keeper = null;
+    this.claw = null;
+    this.tester = null;
+    this.play = null;
+    this.gamePick = pickGame(this.rng, this.games);
     this.dare = null;
     this.shopTags = [];
     this.bossHurt = false;
@@ -1279,6 +1297,7 @@ export class GameScene extends Phaser.Scene {
       if (r.type === 'start' && this.floor === 1)
         this.spawnChest(cx, cy - 26, 'common', true, true, 'gun').starter = true;
       if (r.type === 'shop') this.setupShop(r);
+      if (r.type === 'game') setupArcade(this, r);
     }
     placeVisitors(this);
   }
@@ -1554,6 +1573,10 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------------ combat
   hitEnemy(e: Enemy, dmg: number, b: Bullet | null, silent?: boolean) {
     if (e.dead) return;
+    if (e.pts) {
+      this.killEnemy(e);
+      return;
+    }
     let d = dmg;
     if (e.guardT > 0) {
       // shielded by a Guard: most of the hit bounces off
@@ -1758,6 +1781,7 @@ export class GameScene extends Phaser.Scene {
   }
   // Rolling through an enemy bullet. Sixteen of them earn an EMP.
   graze(b: Bullet) {
+    if (this.play) return; // no free EMPs out of the Stress Test
     const pl = this.player;
     pl.graze++;
     pl.stats.grazes = (pl.stats.grazes || 0) + 1;
@@ -1984,6 +2008,10 @@ export class GameScene extends Phaser.Scene {
 
   killEnemy(e: Enemy) {
     if (e.dead) return;
+    if (e.pts) {
+      targetDown(this, e);
+      return;
+    }
     // the Warden on the last level does not go down the first time
     if (e.type === 'boss3' && this.floor >= STORY.goal && !e.form2 && !this.suppressDrops) {
       this.wardenUnbound(e);
@@ -2341,6 +2369,11 @@ export class GameScene extends Phaser.Scene {
     // in the test room with damage off a hit costs nothing, but the items that react to one still go off
     const free = this.creative && !!this.god;
     if (!pl.vulnerable() || this.over || (this.god && !free)) return;
+    if (this.play) {
+      // in a game room a hit costs a strike or nothing at all, never health
+      if (this.play.kind === 'press') strike(this, this.play);
+      return;
+    }
     if (this.lidLeft > 0 && pl.items.includes('lid')) {
       // Pot Lid: the first hit in a room just rings off it
       this.lidLeft--;
@@ -2801,13 +2834,15 @@ export class GameScene extends Phaser.Scene {
     carry.bossOrder = this.bossOrder;
     carry.shopSeen = this.shopSeen;
     carry.met = this.visitorNow ? this.met.concat(this.visitorNow) : this.met;
+    carry.games = this.gameNow ? this.games.concat(this.gameNow) : this.games;
     return carry;
   }
   /** Keeps the run in the browser, so a refresh comes back to this level with what you hold. */
   keepRun() {
-    if (this.over || this.leaving || this.player.hp <= 0) return;
+    // (not in the middle of a game: the free ammo of the Target Range must not end up in the save)
+    if (this.over || this.leaving || this.player.hp <= 0 || this.play) return;
     // a refresh builds this level again, so whoever is here now does not count as met yet
-    saveRun(this.floor, { ...this.runCarry(), met: this.met });
+    saveRun(this.floor, { ...this.runCarry(), met: this.met, games: this.games });
   }
   // you beat the Warden and climbed out: the run ends here, with the summary screen
   winRun() {
@@ -3020,6 +3055,11 @@ export class GameScene extends Phaser.Scene {
           '#74b8ff',
         );
       }
+      if (r.type === 'game' && !r.greeted) {
+        r.greeted = true;
+        const g = GAMES[r.game!];
+        this.toast(g.name.toUpperCase() + '  ·  ' + g.hint, g.color);
+      }
       for (const id of r.links) this.level.rooms[id].seen = true;
     }
     if (r && r.state === 'fresh') {
@@ -3033,7 +3073,7 @@ export class GameScene extends Phaser.Scene {
         this.startEncounter(r);
     }
     const a = this.activeRoom;
-    if (a && this.pending === 0 && !this.over) {
+    if (a && this.pending === 0 && !this.over && !this.play) {
       let alive = false;
       for (const e of this.enemies)
         if (!e.dead) {
@@ -3067,16 +3107,7 @@ export class GameScene extends Phaser.Scene {
         1100,
       );
     }
-    for (const g of r.gates!) {
-      // the shutter slams shut: it drops from nothing to full height with a little bounce and a puff of dust
-      this.block[g.i] = 1;
-      this.tweens.killTweensOf(g.spr);
-      g.spr.setVisible(true).setAlpha(1).setScale(1, 0.1);
-      this.tweens.add({ targets: g.spr, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
-      this.fx.dustAt(g.spr.x, g.spr.y + 6, 2);
-    }
-    sfx('door');
-    this.fx.shake(120, 0.004);
+    this.closeGates(r);
     this.computeFlow(r);
     if (r.type === 'boss') {
       for (const sign of this.bossSigns) sign.destroy();
@@ -3172,11 +3203,19 @@ export class GameScene extends Phaser.Scene {
       sfx('spawn');
     });
   }
-  clearRoom(r: Room) {
-    r.state = 'cleared';
-    this.activeRoom = null;
-    this.flowRoom = null;
-    this.player.stats.rooms++;
+  closeGates(r: Room) {
+    for (const g of r.gates!) {
+      // the shutter slams shut: it drops from nothing to full height with a little bounce and a puff of dust
+      this.block[g.i] = 1;
+      this.tweens.killTweensOf(g.spr);
+      g.spr.setVisible(true).setAlpha(1).setScale(1, 0.1);
+      this.tweens.add({ targets: g.spr, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
+      this.fx.dustAt(g.spr.x, g.spr.y + 6, 2);
+    }
+    sfx('door');
+    this.fx.shake(120, 0.004);
+  }
+  openGates(r: Room) {
     for (const g of r.gates!) {
       this.block[g.i] = 0;
       this.tweens.killTweensOf(g.spr);
@@ -3189,6 +3228,13 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => g.spr.setVisible(false),
       });
     }
+  }
+  clearRoom(r: Room) {
+    r.state = 'cleared';
+    this.activeRoom = null;
+    this.flowRoom = null;
+    this.player.stats.rooms++;
+    this.openGates(r);
     this.bullets.clearEnemy(this.player.x, this.player.y, 99999);
     setIntensity(0);
     sfx('clear');
@@ -4259,6 +4305,10 @@ export class GameScene extends Phaser.Scene {
     const edt = this.slowT > 0 ? dt * 0.3 : dt; // Stopwatch gadget
     for (let i = 0; i < en.length; i++)
       if (!en[i].dead) {
+        if (en[i].pts) {
+          moveTarget(this, en[i], edt);
+          continue;
+        }
         updateEnemy(this, en[i], edt);
         if (this.belts.length && !en[i].def.fly && en[i].live) this.beltPush(en[i], edt);
       }
@@ -4271,6 +4321,7 @@ export class GameScene extends Phaser.Scene {
         en[i] = en[en.length - 1];
         en.pop();
       }
+    if (this.play || this.claw) updateArcade(this, dt);
     this.bullets.update(dt);
     if (this.zones.length) this.updateZones(dt);
     this.updatePickups(dt);

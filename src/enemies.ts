@@ -2,13 +2,14 @@ import Phaser from 'phaser';
 import { castBeam, distToSeg, drawBeam } from './beams.js';
 import { markFound } from './book.js';
 // Enemies and the boss. Each type has a small state machine.
-import { ENEMIES, D, TILE } from './data.js';
+import { ENEMIES, TARGET, D, TILE } from './data.js';
 import { sfx } from './audio.js';
 import type { Enemy, ShotOptions } from './types.js';
 import type { GameScene } from './game.js';
 
 const TAU = Math.PI * 2;
 const BOX: Record<string, [number, number]> = {
+  target: [5, 4],
   boss6: [15, 10],
   pylon: [6, 5],
   scuttler: [5, 4],
@@ -64,8 +65,8 @@ export const ENEMY_TINT: Record<string, number> = {
 };
 
 export function spawnEnemy(sc: GameScene, type: string, x: number, y: number, elite?: boolean) {
-  markFound('enemies', type); // you have met it now: it goes in the collection book
-  const def = ENEMIES[type];
+  const def = ENEMIES[type] || TARGET;
+  if (def !== TARGET) markFound('enemies', type); // you have met it now: it goes in the collection book
   const hpMul = 1 + 0.4 * (sc.floor - 1);
   const e = {
     type,

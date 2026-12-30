@@ -30,12 +30,22 @@ function sample(): { floor: number; carry: Record<string, unknown> } {
         bossOrder: ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7'],
         shopSeen: ['scatter', 'boosters'],
         met: ['clamp'],
+        games: ['range', 'claw'],
       },
     }),
   );
 }
 
 describe('saved runs', () => {
+  it('still takes a run saved before there were game rooms, and refuses a game that does not exist', () => {
+    const old = sample();
+    delete old.carry.games;
+    expect(checkRun(old)!.carry.games).toEqual([]);
+    const bad = sample();
+    bad.carry.games = ['roulette'];
+    expect(checkRun(bad)).toBeNull();
+  });
+
   it('accepts a run the game wrote, and gives endless guns their ammo back', () => {
     const run = checkRun(sample());
     expect(run).not.toBeNull();
@@ -43,6 +53,7 @@ describe('saved runs', () => {
     expect(run!.carry.guns[0].ammo).toBe(Infinity);
     expect(run!.carry.guns[1].ammo).toBe(96);
     expect(run!.carry.gadget2).toEqual({ id: 'blink', cd: 3, max: 8 });
+    expect(run!.carry.games).toEqual(['range', 'claw']);
     expect(run!.carry.met).toEqual(['clamp']);
   });
 

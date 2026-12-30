@@ -124,7 +124,7 @@ export interface ThemeDef {
 
 // ---- the level ---------------------------------------------------------------------------------
 
-export type RoomType = 'start' | 'combat' | 'boss' | 'treasure' | 'shop' | 'bonus';
+export type RoomType = 'start' | 'combat' | 'boss' | 'treasure' | 'shop' | 'bonus' | 'game';
 export type RoomState = 'fresh' | 'active' | 'cleared';
 
 export type DoorDir = 'n' | 's' | 'e' | 'w';
@@ -184,6 +184,8 @@ export interface Room {
   greeted?: boolean;
   /** who is hiding in this room until it is cleared (see npcs.ts) */
   visitor?: string;
+  /** which game stands in a game room (see arcade.ts) */
+  game?: string;
 }
 
 export interface Level {
@@ -438,6 +440,10 @@ export interface Enemy {
   spiralSub?: number;
   spiralT?: number;
   air?: number;
+  // targets on the Target Range
+  pts?: number;
+  laneV?: number;
+  laneEnd?: number;
 }
 
 export interface GunSlot {
@@ -494,6 +500,8 @@ export type RunCarry = PlayerCarry & {
   shopSeen?: string[];
   /** the characters that have already shown up this run */
   met?: string[];
+  /** the game rooms that have already shown up this run, oldest first */
+  games?: string[];
 };
 
 /** Anything with a position and a box that the scene can push around the level. */

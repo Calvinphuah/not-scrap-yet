@@ -18,6 +18,10 @@ import {
   FORMS,
   FORM_NEED,
   formOf,
+  GAMES,
+  RANGE_PRIZES,
+  rangePrize,
+  pressPrize,
 } from './data.js';
 import { SYMBOLS, cursorCss } from './art.js';
 import { sfx, isMuted, initAudio, setVolume, getVolume, VOL_NAMES, setMusic, getMusic, setIntensity } from './audio.js';
@@ -127,6 +131,7 @@ const ROOM_COL: Record<RoomType, number> = {
   treasure: 0x74b8ff,
   shop: 0xffd866,
   boss: 0xff4d8d,
+  game: 0xcb8dff,
 };
 const even = (v: number) => Math.round(v / 2) * 2;
 const MOOD_TINT = [0xff9a3c, 0x9fdcff, 0xc8b0ff];
@@ -247,6 +252,9 @@ export class UIScene extends Phaser.Scene {
   hint!: Container;
   bossT!: PText;
   bossG!: Graphics;
+  gameT!: PText;
+  gameN!: PText;
+  countT!: PText;
   banBusy!: boolean;
   /** the banner on screen now, as title|sub */
   banNow = '';
@@ -408,6 +416,16 @@ export class UIScene extends Phaser.Scene {
     // boss bar
     this.bossG = this.add.graphics();
     this.bossT = this.txt(W / 2, H - 58, '', { color: '#ff7aa8' })
+      .setOrigin(0.5)
+      .setVisible(false);
+    // game rooms: the name, the points or hits, and the 3-2-1
+    this.gameT = this.txt(W / 2, H - 58, '')
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.gameN = this.txt(W / 2, H - 80, '', { color: GOLD })
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.countT = this.txt(W / 2, 176, '', { px: 4 })
       .setOrigin(0.5)
       .setVisible(false);
 
@@ -1159,6 +1177,7 @@ export class UIScene extends Phaser.Scene {
       boss: 'BOSS',
       bonus: 'AMBUSH',
       combat: '',
+      game: 'GAME ROOM',
     };
     let n = 0;
     for (const r of L.rooms) {
@@ -1186,7 +1205,10 @@ export class UIScene extends Phaser.Scene {
       else if (!kn) frame = null;
       else if (r.type === 'shop') frame = 'scrap_ic';
       else if (r.type === 'treasure') frame = 'chest_common_c';
-      else if (r.type === 'boss') {
+      else if (r.type === 'game') {
+        frame = r.game === 'claw' ? 'claw1' : r.game === 'range' ? 'target0' : 'tester0';
+        if (r.game === 'press') sc = 1;
+      } else if (r.type === 'boss') {
         frame = ENEMIES[bossFor(g.floor, g.bossOrder)].frames[0];
         sc = 1;
       } else if (r.type === 'bonus' && !done && r.visited) frame = 'scut0';
@@ -1253,6 +1275,45 @@ export class UIScene extends Phaser.Scene {
     // the name only shows for the room you point at
     this.mapMsg.setText(cell ? cell.name + (ok ? '.  Click to jump here.' : '') : this.mapBase);
     if (ok) this.mapHover.lineStyle(2, 0xffd866, 1).strokeRect(cell.x - 3, cell.y - 3, cell.w + 6, cell.h + 6);
+  }
+
+  /** The score and the clock of a game room, where the boss bar would be. */
+  drawPlay() {
+    const p = this.g.play;
+    this.gameT.setVisible(!!p);
+    this.gameN.setVisible(!!p);
+    this.countT.setVisible(!!p && p.wait > 0);
+    if (!p) return;
+    const G = GAMES[p.kind],
+      range = p.kind === 'range',
+      col = parseInt(G.color.slice(1), 16);
+    if (p.wait > 0) this.countT.setText(String(Math.ceil(p.wait / 0.8))).setColor(G.color);
+    // the prize you have in hand if it ended now, and what the next one takes
+    const prize = range ? rangePrize(p.score) : pressPrize(p.strikes),
+      next = range ? RANGE_PRIZES.filter(([need]) => p.score < need).pop() : null;
+    this.gameT
+      .setText(range ? p.score + (p.score === 1 ? ' POINT' : ' POINTS') : 'HITS  ' + p.strikes + ' / 3')
+      .setColor(prize ? RARITY[prize].css : INK);
+    this.gameN
+      .setText(
+        next
+          ? RARITY[next[1]].chest + ' at ' + next[0]
+          : range
+            ? 'Top prize!'
+            : prize
+              ? 'Hold on for a ' + RARITY[prize].chest
+              : '',
+      )
+      .setColor(DIM);
+    const bw = 300,
+      x = VIEW_W / 2 - bw / 2,
+      y = VIEW_H - 42,
+      fw = even(bw * Math.max(0, Math.min(1, p.t / p.total))),
+      bg = this.bossG;
+    bg.fillStyle(0x0b0e16, 1).fillRect(x - 4, y - 4, bw + 8, 16);
+    bg.fillStyle(0x232b40, 1).fillRect(x, y, bw, 8);
+    bg.fillStyle(p.t < 5 ? 0xff5a6a : col, 1).fillRect(x, y, fw, 8);
+    bg.fillStyle(0xffffff, 0.35).fillRect(x, y, fw, 2);
   }
 
   // ---------------------------------------------------------------- settings
@@ -1970,6 +2031,8 @@ export class UIScene extends Phaser.Scene {
       bg.fillStyle(0x0b0e16, 1).fillRect(x + bw / 2 - 1, y, 2, 12);
     }
 
+    this.drawPlay();
+
     // minimap (only redrawn when a room changes)
     const L = g.level,
       mg = this.mini;
@@ -2027,6 +2090,12 @@ export class UIScene extends Phaser.Scene {
         } else if (r.type === 'treasure') {
           mg.fillRect(mx - 3, my - 2, 6, 4);
           mg.fillStyle(r.visited ? col : 0x1b2030, 1).fillRect(mx - 1, my - 1, 2, 2);
+        } else if (r.type === 'game') {
+          // a little claw
+          mg.fillRect(mx - 1, my - 3, 2, 3);
+          mg.fillRect(mx - 3, my - 1, 6, 1);
+          mg.fillRect(mx - 3, my, 1, 3);
+          mg.fillRect(mx + 2, my, 1, 3);
         } else if (r.type === 'boss') {
           mg.fillRect(mx - 3, my - 2, 2, 2);
           mg.fillRect(mx + 1, my - 2, 2, 2);

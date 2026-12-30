@@ -1534,6 +1534,36 @@ export function pickVisitor(rng: () => number, floor: number, met: string[]): st
   return null;
 }
 
+/** The three game rooms. A level has at most one, and a run goes through all three before one comes back. */
+export const GAMES: Record<string, { name: string; color: string; hint: string }> = {
+  claw: { name: 'The Claw', color: '#cb8dff', hint: 'What you grab is what you get.' },
+  range: { name: 'Target Range', color: '#ffd76a', hint: 'Shoot targets, win a chest. The ammo is free.' },
+  press: { name: 'Stress Test', color: '#ff7a8a', hint: 'Dodge for 30 seconds, win a chest. Hits do not hurt here.' },
+};
+/** Picks this level's game. `played` is every game that has already shown up this run, oldest first. */
+export function pickGame(rng: () => number, played: string[]): string {
+  const all = Object.keys(GAMES);
+  let pool = all.filter((id) => !played.includes(id));
+  if (!pool.length) pool = all.filter((id) => id !== played[played.length - 1]);
+  return pool[Math.floor(rng() * pool.length)];
+}
+/** The Claw: how many pixels off the middle still make a firm grip. Good prizes are slippery. */
+export const CLAW_WIDTH: Partial<Record<RarityId, number>> = { common: 6, rare: 4, epic: 2.6 };
+/** Target Range: the points each chest takes, best first. */
+export const RANGE_PRIZES: [number, RarityId][] = [
+  [40, 'epic'],
+  [26, 'rare'],
+  [14, 'common'],
+];
+export function rangePrize(points: number): RarityId | null {
+  const hit = RANGE_PRIZES.find(([need]) => points >= need);
+  return hit ? hit[1] : null;
+}
+/** Stress Test: what you win if you are still standing, by how often you were hit. The third hit ends it. */
+export function pressPrize(hits: number): RarityId | null {
+  return hits <= 0 ? 'epic' : hits === 1 ? 'rare' : hits === 2 ? 'common' : null;
+}
+
 /** What Rust the tinkerer turns a gun of each rarity into. */
 export const RARITY_UP: Record<string, string> = {
   common: 'rare',
@@ -1703,6 +1733,18 @@ export const ENEMIES: Record<string, EnemyDef> = {
     oy: 18,
     boss: true,
   },
+};
+
+/** A target on the Target Range. Not a real enemy, so it is not in the table above or in the collection book. */
+export const TARGET: EnemyDef = {
+  name: 'Target',
+  hp: 1,
+  speed: 0,
+  r: 8,
+  cost: 99,
+  scrap: [0, 0],
+  frames: ['target0', 'target1'],
+  oy: 9,
 };
 
 // Chest rarity odds. `kind` is where the chest came from.

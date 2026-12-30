@@ -27,6 +27,7 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
 - **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
 - **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
+- **Game rooms**: a claw machine with slippery prizes, a target range, and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
 - **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
 - **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
 - **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
@@ -72,6 +73,7 @@ src/game.ts       the run: rooms, combat, loot, shop, boss arena logic
 src/enemies.ts    enemy and boss behaviour
 src/book.ts, src/bookui.ts   the collection book: what is kept, and its screen
 src/npcs.ts       the characters you can meet
+src/arcade.ts     the game rooms: claw machine, target range, stress test
 src/beams.ts      laser beams
 src/save.ts       keeping a run across a refresh
 src/escape.ts     the ending scene

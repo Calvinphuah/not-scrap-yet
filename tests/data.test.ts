@@ -14,6 +14,11 @@ import {
   bossFor,
   mulberry32,
   pickVisitor,
+  pickGame,
+  GAMES,
+  RANGE_PRIZES,
+  rangePrize,
+  pressPrize,
   VISITOR_WEIGHT,
   rollChestRarity,
   FORMS,
@@ -126,6 +131,25 @@ describe('visitors', () => {
     expect(seen / RUNS).toBeGreaterThan(1);
     expect(seen / RUNS).toBeLessThan(2.4);
     expect(rust / RUNS).toBeLessThan(0.6); // Rust is in fewer than six runs out of ten
+  });
+});
+
+describe('game rooms', () => {
+  it('shows all three games before one comes back, and never the same one twice in a row', () => {
+    const rng = mulberry32(5);
+    for (let run = 0; run < 200; run++) {
+      const played: string[] = [];
+      for (let i = 0; i < 5; i++) played.push(pickGame(rng, played));
+      expect(new Set(played.slice(0, 3)).size).toBe(Object.keys(GAMES).length);
+      for (let i = 1; i < 5; i++) expect(played[i]).not.toBe(played[i - 1]);
+    }
+  });
+  it('gives better prizes for better play, and never a legendary', () => {
+    expect(rangePrize(0)).toBeNull();
+    expect(RANGE_PRIZES.map(([need]) => rangePrize(need))).toEqual(['epic', 'rare', 'common']);
+    expect(rangePrize(RANGE_PRIZES[2][0] - 1)).toBeNull();
+    expect(rangePrize(999)).toBe('epic');
+    expect([0, 1, 2, 3].map(pressPrize)).toEqual(['epic', 'rare', 'common', null]);
   });
 });
 

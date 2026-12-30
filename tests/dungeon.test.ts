@@ -67,6 +67,25 @@ describe('level generator', () => {
     }
   });
 
+  it('has at most one game room, empty of crates and holes, and nearly always one on level 1', () => {
+    let first = 0,
+      firstLevels = 0;
+    for (const { seed, floor, level } of levels) {
+      const games = level.rooms.filter((r) => r.type === 'game');
+      expect(games.length, `seed ${seed}`).toBeLessThanOrEqual(1);
+      for (const r of games) {
+        expect(r.props, `seed ${seed}`).toEqual([]);
+        expect(r.state, `seed ${seed}`).toBe('cleared'); // the doors only shut when you start a game
+        expect(r.doors, `seed ${seed}`).toHaveLength(1);
+      }
+      if (floor === 1) {
+        firstLevels++;
+        first += games.length;
+      }
+    }
+    expect(first / firstLevels).toBeGreaterThan(0.9);
+  });
+
   it('keeps every room inside the map', () => {
     for (const { seed, level } of levels)
       for (const r of level.rooms) {
