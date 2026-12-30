@@ -1,43 +1,62 @@
 # Not Scrap Yet
 
-A top-down roguelike shooter that runs in the browser. You are a small repair robot that woke up in the scrap pit of a recycling factory. The way out is up: five levels, five bosses, one front gate.
+[![CI](https://github.com/Calvinphuah/not-scrap-yet/actions/workflows/ci.yml/badge.svg)](https://github.com/Calvinphuah/not-scrap-yet/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**Play it: [not-scrap-yet.calvinphuah.com](https://not-scrap-yet.calvinphuah.com)**
+**A bullet-hell roguelike shooter that runs in your browser.** You are a small repair robot that woke up in the scrap pit of a recycling factory. The way out is up: five levels, five bosses, one front gate. Or you can go down instead.
+
+### ▶ Play it now: [not-scrap-yet.calvinphuah.com](https://not-scrap-yet.calvinphuah.com)
+
+Nothing to install. Works with keyboard and mouse, a gamepad, or touch. A refresh or a closed tab never loses your run.
 
 ![Title screen](media/title.png)
-
-## Play
-
-```bash
-npm install
-npm run dev
-```
-
-Then open the address it prints. `npm run build` makes the finished site in `dist/`.
-
-## Features
-
-- **Tight controls**: 8-way movement, mouse aim, a dodge roll that passes through bullets, and a timed reload for bonus damage.
-- **Random levels**: rooms in several shapes, with holes, lava pools, conveyor belts and ice, depending on the level. Most levels hide a small room behind a bricked-up doorway (shoot the bricks), and some have a laser vault: roll through the beams to reach its chest.
-- **Ten bosses**: four of eight guard bosses in a new order every run, then the Warden, who has a second form, and the Scrap King below the pit. Every boss has shield phases, a stun window and a last stand. One of them copies the gun in your hand. Each gets an intro card and its own entrance, and the guard bosses rest less and turn nasty sooner the deeper you meet them. From level 2, each level also has a champion: a big version of a normal enemy that guards the deepest room.
-- **Guns**: 55, from common to legendary, including charge weapons, laser beams that bounce off walls, a gun that spins up, a banana launcher, an anvil remote, and guns that can be held two at a time.
-- **Items**: bullet upgrades (fire, freeze, bombs, splitting shots and more), pets that fight and fetch, gadgets with cooldowns, and a few cursed items that are strong but come with a catch.
-- **Combos**: 101 pairings of guns and items that unlock extra effects.
-- **Transformations**: hold three things from one family (fire, ice, sparks, luck, pets or jokes) and the robot changes colour and gets a small bonus.
-- **Test room**: press T on the title screen to take any gun, item or combo and call in any enemy or boss. Nothing you do there is saved.
-- **Collection book**: every gun, item, combo and enemy you have come across, kept between runs. Enemies come with a line on how to beat them.
-- **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free. Most levels have none, and each shows up at most once in a run.
-- **Game rooms**: a claw machine with slippery prizes, a target range (one range gun, no reloading, from behind the line), and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
-- **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites.
-- **A clear goal**: climb five levels. Each boss powers the lift to the next one, the boss door is marked, and the last lift leads out of the front gate to a short escape scene.
-- **Two endings**: after the Warden there are two lifts. One goes out through the gate. The other goes down. Below the pit is the Scrapyard and the Scrap King, the first unit ever thrown away. Beat him and the units he kept wake up.
-- **Shop**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
-- **Input**: keyboard and mouse, gamepad, or touch. Keys can be rebound.
-- **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold. Only dying, winning or Restart run in the menu starts over.
 
 | Fight                                         | Boss                            | Inventory                                    |
 | --------------------------------------------- | ------------------------------- | -------------------------------------------- |
 | ![A fight on the lava level](media/fight.png) | ![A boss fight](media/boss.png) | ![The inventory screen](media/inventory.png) |
+
+## At a glance
+
+|                          |                                                                       |
+| ------------------------ | --------------------------------------------------------------------- |
+| **55 guns**              | common to legendary: charge shots, bouncing lasers, a banana launcher |
+| **101 items**            | bullet upgrades, pets, gadgets and a few cursed ones                  |
+| **101 combos**           | pairs of guns and items that unlock an extra effect                   |
+| **10 bosses**            | each with an intro card, shield phases and a last stand               |
+| **2 endings**            | out through the gate, or down to the Scrap King                       |
+| **0 art or sound files** | every sprite, sound and tune is made in code                          |
+
+## What is in it
+
+### The fight
+
+- **Tight controls**: 8-way movement, mouse aim, a dodge roll that passes through bullets, and a timed reload for bonus damage.
+- **Fair bosses**: four of eight guard bosses in a new order every run, then the Warden, who has a second form. Beams, slams and charges show a red warning first. Guard bosses rest less and turn nasty sooner the deeper you meet them, and one of them copies the gun in your hand.
+- **Enemies with a job**: bombs that fly at you, thieves that run off with your scrap, medics that heal the others, and now and then a chest that bites (it shudders first, so shoot it).
+- **Champions**: from level 2, a big version of a normal enemy guards the deepest room.
+
+### The loot
+
+- **Guns**: charge weapons, laser beams that bounce off walls, a gun that spins up, an anvil remote, and guns that can be held two at a time.
+- **Items**: fire, freeze, bombs and splitting shots; pets that fight and fetch; gadgets with cooldowns; cursed items that are strong but come with a catch.
+- **Combos and transformations**: the right pair unlocks an extra effect, and three things from one family (fire, ice, sparks, luck, pets or jokes) change the robot's colour and give a small bonus.
+- **Shop and chests**: buy, sell and upgrade guns. Chests come in four rarities, and a slot machine pays out scrap, supplies and gun chests.
+
+### The factory
+
+- **A new layout every run**: rooms in several shapes, with holes, lava pools, conveyor belts and ice, depending on the level.
+- **Secrets**: most levels hide a small room behind a wall that looks like any other. Watch for hairline cracks and falling dust, then shoot it or set off an EMP. Some levels have a laser vault: roll through the beams to reach its chest.
+- **Game rooms**: a claw machine with slippery prizes, a target range, and a 30-second stress test where you only dodge. Play well and you win a chest; losing never costs health.
+- **Rare visitors**: a sergeant who dares you to clear a room without a scratch, a tinkerer who rebuilds your gun, and locked-up units to set free.
+- **Two endings**: after the Warden there are two lifts. One goes out through the gate. The other goes down, to the Scrapyard and the Scrap King, the first unit ever thrown away.
+
+### Made to be easy to pick up
+
+- **A clear goal**: each boss powers the lift to the next level, and the boss door is marked on the map.
+- **Your run is kept**: a refresh or a closed tab brings you back to your level with everything you hold.
+- **Collection book**: every gun, item, combo and enemy you have met, kept between runs, with a line on how to beat each enemy.
+- **Test room**: press T on the title screen to try any gun, item or combo against any enemy or boss.
+- **Your way to play**: keys can be rebound, sound and music have their own volume, and screen shake can be turned down or off.
 
 ## Controls
 
@@ -60,11 +79,22 @@ Then open the address it prints. `npm run build` makes the finished site in `dis
 - **TypeScript** in strict mode, with shared types for the data tables, the level and everything that moves.
 - **Phaser 3** for rendering and scenes, bundled with **Vite**.
 - **No image or sound files**: every sprite is drawn in code onto one texture atlas at start-up, and every sound is made with the Web Audio API. That includes the music: each level has its own tune, and so do the boss fights.
+- **Light**: a boss fight costs about 0.15 ms of game logic per step and about 15 draw calls per frame (measured in headless Chromium), and the game steps its drawing down by itself on a slow computer.
 - **No third-party requests**: the engine and the fonts ship with the site.
-- **Safety**: `public/_headers` sets a content security policy for Cloudflare Pages that allows only the site's own files, with no inline scripts. Saved settings stay in the browser's local storage.
-- **Checks**: ESLint, Prettier, unit tests (Vitest) for the data tables and the level generator, and a GitHub Actions workflow that runs all of them plus the build.
-- Game logic takes about 0.4 ms per frame in a busy boss fight (measured in headless Chromium), so it has plenty of room at 60 frames a second.
+- **Safety**: `public/_headers` sets a content security policy that allows only the site's own files, with no inline scripts. Saved settings stay in the browser's local storage.
+- **Checks**: ESLint, Prettier, unit tests (Vitest) for the data tables, the level generator and the save file, and a GitHub Actions workflow that runs all of them plus the build.
 - Add `?debug` to the address to expose the game object for testing.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the address it prints. `npm run build` makes the finished site in `dist/`.
+
+## Project layout
 
 ```
 index.html        page shell

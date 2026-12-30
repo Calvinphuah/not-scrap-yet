@@ -1194,13 +1194,18 @@ function timekeeperAI(sc: GameScene, e: Enemy, dt: number) {
         if (e.st === 'hands') {
           // the hands start pointing away from you, and show as thin lines for a moment before they burn
           e.aim = aimAt(sc, e) + Math.PI * 0.6;
-          e.spin = e.aim + Math.PI;
+          e.spin = e.aim + Math.PI * 0.5;
           e.strafe = Math.random() < 0.5 ? 1 : -1;
           e.timer = phase2 ? 6 : 5;
           sfx('charge');
         } else if (e.st === 'tick')
           e.timer = 12; // (it ends when the last shot has gone)
-        else e.timer = phase2 ? 4.2 : 3;
+        else {
+          // (a short wind-up before the first fan)
+          e.timer = phase2 ? 4.6 : 3.4;
+          e.sub = 0.4;
+          sfx('charge');
+        }
       }
       break;
     case 'hands': {
@@ -1889,14 +1894,20 @@ function stamperAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number
         e.shadow.setScale(3.4 + Math.sin(e.t * 20) * 0.2);
         if (e.timer <= 0) {
           e.ph = 'fall';
-          e.timer = 0.42;
+          e.timer = 0.5;
           fx.ring(e.x, e.y - 2, 5, 0xffa040, 400, 2.4);
           sfx('whistle');
         }
       } else if (e.ph === 'fall') {
         // the shadow has stopped: this is where it lands
-        e.air = Math.max(0, 190 * (e.timer / 0.42));
+        e.air = Math.max(0, 190 * (e.timer / 0.5));
         e.live = e.air < 26;
+        // a red ring on the floor, exactly as wide as the hit
+        sc.laserG
+          .fillStyle(0xff2d55, 0.1)
+          .fillCircle(e.x, e.y, 30)
+          .lineStyle(2, 0xff2d55, 0.45 + 0.4 * Math.abs(Math.sin(e.t * 18)))
+          .strokeCircle(e.x, e.y, 30);
         if (e.timer <= 0) {
           e.air = 0;
           e.live = true;
@@ -2303,6 +2314,15 @@ function bossAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number, d
       // the sorting line: a wall of shots crosses the whole room, with one gap. Find it. The next one comes the other way.
       const room = sc.activeRoom || sc.curRoom;
       e.sub! -= dt;
+      if (room && e.n < (phase2 ? 4 : 3)) {
+        const fromLeft = (e.n + (e.spinDir! > 0 ? 0 : 1)) % 2 === 0,
+          x = fromLeft ? (room.x + 1.5) * TILE : (room.x + room.w - 1.5) * TILE,
+          y0 = (room.y + 1.5) * TILE,
+          y1 = (room.y + room.h - 1) * TILE;
+        // a thin red line marks the side the next wall starts from
+        if (e.sub! > 0 && e.sub! < 0.55)
+          sc.laserG.lineStyle(2, 0xff2d55, 0.3 + 0.35 * Math.abs(Math.sin(e.t * 20))).lineBetween(x, y0, x, y1);
+      }
       if (room && e.sub! <= 0 && e.n < (phase2 ? 4 : 3)) {
         e.sub = 1.05;
         const fromLeft = (e.n + (e.spinDir! > 0 ? 0 : 1)) % 2 === 0,
@@ -2386,7 +2406,10 @@ function shredderAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: numbe
         if (!locked) e.aim = Math.atan2(dy, dx);
         const cx = Math.cos(e.aim!),
           cy = Math.sin(e.aim!);
+        // (the pale band is as wide as the Shredder itself: stand outside it and the charge misses)
         sc.laserG
+          .lineStyle(44, 0xff4d8d, locked ? 0.16 : 0.07)
+          .lineBetween(e.x, e.y - 6, e.x + cx * 420, e.y - 6 + cy * 420)
           .lineStyle(locked ? 14 : 8, 0xff4d8d, locked ? 0.4 : 0.18)
           .lineBetween(e.x, e.y - 6, e.x + cx * 420, e.y - 6 + cy * 420);
         if (e.sub! <= 0) {
@@ -2541,7 +2564,7 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
       break;
     case 'pull': {
       // drags you toward it while rings come out. A roll breaks free.
-      if (!pl.dead && !pl.rolling && dist > 30) {
+      if (!pl.dead && !pl.rolling && dist > 42) {
         const f = (phase2 ? 60 : 46) * dt;
         sc.moveBox(pl, (-dx / dist) * f, (-dy / dist) * f);
       }
@@ -2564,12 +2587,26 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
       if (e.n === 0 && e.sub! <= 0) {
         e.n = 1;
         e.sub = 1.2;
+        e.ph = '';
         const n = phase2 ? 22 : 16;
         for (let i = 0; i < n; i++) shoot(sc, e, e.spin + (i * TAU) / n, 120, i % 4 === 0 ? 'ebig' : 'e', { life: 6 });
         e.spin += 0.2;
         sfx('thump');
+      } else if (e.n === 1 && e.sub! <= 0.45 && e.ph !== 'hold') {
+        // the warning: every shot stops dead and the Magnet hums, before it calls them home
+        e.ph = 'hold';
+        for (const b of sc.bullets.list) {
+          if (!b.active || b.friendly) continue;
+          b.speed *= 0.02;
+          b.vx *= 0.02;
+          b.vy *= 0.02;
+          b.curve = 0;
+        }
+        fx.ring(e.x, e.y - e.oy, 7, 0x7ef4ff, 400);
+        sfx('charge');
       } else if (e.n === 1 && e.sub! <= 0) {
         e.n = 2;
+        e.ph = '';
         const bx = e.x,
           by = e.y - e.oy;
         for (const b of sc.bullets.list) {
@@ -2584,8 +2621,7 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
           b.bounce = 0;
           b.life = Math.min(b.life, d / 105);
         }
-        fx.ring(bx, by, 7, 0x7ef4ff, 400);
-        sfx('charge');
+        sfx('thump');
       }
       done();
       break;
@@ -2607,6 +2643,9 @@ function magnetAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
     case 'collapse': {
       // a ring of shots appears far out and closes on the Magnet. Roll out through it, or stand in a gap.
       e.sub! -= dt;
+      // a thin ring shows where the shots are about to appear
+      if (e.sub! > 0 && e.sub! < 0.45 && e.n < (phase2 ? 3 : 2))
+        sc.laserG.lineStyle(2, 0xff2d55, 0.25 + 0.3 * Math.abs(Math.sin(e.t * 20))).strokeCircle(e.x, e.y - e.oy, 150);
       if (e.sub! <= 0 && e.n < (phase2 ? 3 : 2)) {
         e.sub = 0.95;
         const k = 16,
@@ -2849,15 +2888,20 @@ function wardenAI(sc: GameScene, e: Enemy, dt: number, dist: number, dx: number,
         e.sub = 0.5;
         e.n++;
         if (e.n % 2) {
-          const R = sc.activeRoom,
-            a = Math.random() * TAU;
-          let tx = pl.x + Math.cos(a) * 88,
-            ty = pl.y + Math.sin(a) * 66;
-          if (R) {
-            tx = Math.max((R.x + 2) * TILE, Math.min((R.x + R.w - 2) * TILE, tx));
-            ty = Math.max((R.y + 2) * TILE, Math.min((R.y + R.h - 2) * TILE, ty));
+          const R = sc.activeRoom;
+          // (it never steps out right on top of you: a corner can squeeze the spot, so it looks again)
+          let p = { x: e.x, y: e.y };
+          for (let k = 0; k < 10; k++) {
+            const a = Math.random() * TAU;
+            let tx = pl.x + Math.cos(a) * 88,
+              ty = pl.y + Math.sin(a) * 66;
+            if (R) {
+              tx = Math.max((R.x + 2) * TILE, Math.min((R.x + R.w - 2) * TILE, tx));
+              ty = Math.max((R.y + 2) * TILE, Math.min((R.y + R.h - 2) * TILE, ty));
+            }
+            p = sc.freeSpotNear(tx, ty);
+            if (Math.hypot(p.x - pl.x, p.y - pl.y) >= 58) break;
           }
-          const p = sc.freeSpotNear(tx, ty);
           fx.puff(e.x, e.y - e.oy, 0x8492ab, 5);
           fx.ring(e.x, e.y - e.oy, 3, 0xff4d8d, 240);
           e.x = p.x;
