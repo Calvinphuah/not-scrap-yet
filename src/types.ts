@@ -436,6 +436,9 @@ export interface Enemy {
   rage?: boolean;
   enraged?: boolean;
   lastStand?: boolean;
+  /** the Copier: seconds until it may copy a roll again, and whether it saw the roll you are in */
+  copyCd?: number;
+  sawRoll?: boolean;
   /** the Scrap King while his crown is in the air */
   bare?: boolean;
   crown?: { x: number; y: number; a: number; t: number; reach: number; hit: boolean; burst: boolean } | null;

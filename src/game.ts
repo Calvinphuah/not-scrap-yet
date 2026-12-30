@@ -2396,6 +2396,7 @@ export class GameScene extends Phaser.Scene {
   barrelBoom(x: number, y: number) {
     this.explode(x, y, 40, 30, true, null);
     const pl = this.player;
+    if (pl.items.includes('mitts')) return; // Oven Mitts
     if (pl.vulnerable() && Math.hypot(pl.x - x, pl.y - 6 - y) < 30) this.hurtPlayer(1, x, y);
   }
 

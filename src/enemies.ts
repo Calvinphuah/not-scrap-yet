@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { castBeam, distToSeg, drawBeam } from './beams.js';
 import { markFound } from './book.js';
 // Enemies and the boss. Each type has a small state machine.
-import { ENEMIES, TARGET, D, TILE } from './data.js';
+import { ENEMIES, GUNS, TARGET, D, TILE } from './data.js';
 import { sfx } from './audio.js';
 import type { Enemy, ShotOptions } from './types.js';
 import type { GameScene } from './game.js';
@@ -36,6 +36,7 @@ const BOX: Record<string, [number, number]> = {
   boss4: [16, 10],
   boss5: [15, 10],
   boss7: [15, 10],
+  boss8: [16, 10],
 };
 export const ENEMY_TINT: Record<string, number> = {
   boss6: 0x8f9a4a,
@@ -64,6 +65,7 @@ export const ENEMY_TINT: Record<string, number> = {
   boss4: 0xffd76a,
   boss5: 0xd4503f,
   boss7: 0xff6a3c,
+  boss8: 0x7ef4ff,
 };
 
 export function spawnEnemy(sc: GameScene, type: string, x: number, y: number, elite?: boolean) {
@@ -735,6 +737,13 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
           mvy = (dy / dist) * e.speed;
         }
         break;
+      case 'boss8':
+        copierAI(sc, e, adt, dist);
+        if (e.st === 'idle' && dist > 80) {
+          mvx = (dx / dist) * e.speed;
+          mvy = (dy / dist) * e.speed;
+        }
+        break;
       case 'king':
         kingAI(sc, e, adt, dist);
         if (e.st === 'idle' && dist > 90) {
@@ -931,6 +940,168 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
   else if (e.type === 'pylon') e.spr.setTint(0x7ef4ff);
   else if (e.form2) e.spr.setTint(0xff9aa8);
   else e.spr.clearTint();
+}
+
+// ---------- The Copier ----------
+// It does what you do. Its volleys take the shape of the gun in your hand, it dashes when you roll,
+// and the steps you just took blow up behind you. A light bar scans the room: roll through it.
+let copyTold = false;
+function copierAI(sc: GameScene, e: Enemy, dt: number, dist: number) {
+  const fx = sc.fx,
+    pl = sc.player,
+    hy = e.y - e.oy,
+    phase2 = e.hp < e.maxHp * 0.5,
+    room = sc.activeRoom || sc.curRoom;
+  if (phase2 && !e.enraged) {
+    e.enraged = true;
+    e.st = 'idle';
+    e.timer = 1.2;
+    fx.ring(e.x, hy, 6, 0x7ef4ff, 600);
+    fx.shake(400, 0.012);
+    sfx('boss');
+    sc.toast('The Copier runs double-sided!');
+    sc.bullets.clearEnemy(e.x, e.y, 9999);
+  }
+  // you roll, it dashes: to your side, and it answers with a quick fan
+  e.copyCd = (e.copyCd || 0) - dt;
+  if (!pl.rolling) e.sawRoll = false;
+  else if (!e.sawRoll && e.st !== 'intro' && e.st !== 'scan') {
+    e.sawRoll = true;
+    if (e.copyCd <= 0 && room) {
+      e.copyCd = phase2 ? 1.6 : 2.4;
+      const a = Math.atan2(pl.y - e.y, pl.x - e.x) + (Math.random() < 0.5 ? 1 : -1) * 1.2;
+      const tx = Math.max((room.x + 2) * TILE, Math.min((room.x + room.w - 2) * TILE, e.x + Math.cos(a) * 64)),
+        ty = Math.max((room.y + 2) * TILE, Math.min((room.y + room.h - 2) * TILE, e.y + Math.sin(a) * 52));
+      const p = sc.freeSpotNear(tx, ty);
+      fx.puff(e.x, hy, 0xb9c5d9, 5);
+      e.x = p.x;
+      e.y = p.y;
+      e.kx = 0;
+      e.ky = 0;
+      fx.ring(e.x, e.y - e.oy, 3, 0x7ef4ff, 240);
+      sfx('whoosh');
+      sc.time.delayedCall(280, () => {
+        if (e.dead || sc.over || e.stun > 0) return;
+        const n = phase2 ? 5 : 3,
+          aim = aimAt(sc, e);
+        for (let i = 0; i < n; i++) shoot(sc, e, aim + (i - (n - 1) / 2) * 0.2, 112);
+        sfx('eshoot');
+      });
+    }
+  }
+  e.timer -= dt;
+  const rest = phase2 ? 1.0 : 1.5;
+  const done = (extra = 0) => {
+    if (e.timer <= 0) {
+      e.st = 'idle';
+      e.timer = rest + extra;
+    }
+  };
+  switch (e.st) {
+    case 'intro':
+      if (e.timer <= 0) {
+        e.st = 'idle';
+        e.timer = 0.6;
+      }
+      break;
+    case 'idle':
+      if (e.timer <= 0) {
+        if (!e.patterns!.length) {
+          e.patterns = phase2 ? ['mirror', 'echo', 'scan', 'mirror', 'print'] : ['mirror', 'echo', 'scan'];
+          e.patterns.sort(() => Math.random() - 0.5);
+        }
+        e.st = e.patterns!.pop()!;
+        e.sub = 0.4;
+        e.n = 0;
+        e.timer = { mirror: 3, echo: 3.4, scan: 3.3, print: 1.8 }[e.st]!;
+        if (e.st === 'scan' || e.st === 'print') sfx('charge');
+        if (e.st === 'mirror' && !copyTold) {
+          copyTold = true;
+          fx.text(e.x, hy - 30, 'IT COPIES YOUR GUN', '#7ef4ff', 12, 22, 1600);
+        }
+      }
+      break;
+    case 'mirror': {
+      // the shape of your gun: a wide gun gives wide fans, a fast gun gives fast thin bursts
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.timer > 0.3) {
+        const def = GUNS[pl.gun.id];
+        const n = Math.max(3, Math.min(9, 1 + 2 * Math.min(def.count, 4))),
+          gap = n >= 7 ? 0.15 : 0.2,
+          aim = aimAt(sc, e) + (e.n++ % 2 ? gap / 2 : 0);
+        e.sub = Math.max(0.36, Math.min(0.85, (def.delay / 1000) * 2.2));
+        for (let i = 0; i < n; i++)
+          shoot(sc, e, aim + (i - (n - 1) / 2) * gap, Math.max(88, Math.min(128, def.speed * 0.36)));
+        fx.ring(e.x, hy, 2, 0x7ef4ff, 160);
+        sfx('eshoot');
+      }
+      done();
+      break;
+    }
+    case 'echo': {
+      // every step you take is marked, and goes off a moment later: keep moving, and do not double back
+      e.sub! -= dt;
+      if (e.sub! <= 0 && e.timer > 1.3) {
+        e.sub = phase2 ? 0.17 : 0.22;
+        sc.mortar(pl.x, pl.y, 1.15, e);
+        if (e.n++ % 3 === 0) sfx('tick');
+      }
+      done();
+      break;
+    }
+    case 'scan': {
+      // a bar of light crosses the whole room, top to bottom. In its second half a second bar comes up to meet it.
+      if (!room) {
+        done();
+        break;
+      }
+      const x0 = (room.x + 0.5) * TILE,
+        x1 = (room.x + room.w - 0.5) * TILE,
+        y0 = (room.y + 1) * TILE,
+        y1 = (room.y + room.h - 0.5) * TILE,
+        k = 1 - e.timer / 3.3;
+      const bar = (y: number, hot: boolean) => {
+        if (!hot) {
+          sc.laserG.lineStyle(2, 0x7ef4ff, 0.35 + 0.35 * Math.abs(Math.sin(e.t * 20))).lineBetween(x0, y, x1, y);
+          return;
+        }
+        sc.laserG.lineStyle(7, 0x7ef4ff, 0.3).lineBetween(x0, y, x1, y);
+        sc.laserG.lineStyle(3, 0xffffff, 0.95).lineBetween(x0, y, x1, y);
+        if (pl.vulnerable() && Math.abs(pl.y - 7 - y) < 5) sc.hurtPlayer(1, pl.x, y);
+      };
+      const warn = 0.24; // the first part only shows where the bars start
+      if (k < warn) {
+        bar(y0, false);
+        if (phase2) bar(y1, false);
+      } else {
+        const m = (k - warn) / (1 - warn);
+        bar(y0 + (y1 - y0) * m, true);
+        if (phase2) bar(y1 - (y1 - y0) * m, true);
+        if (!e.n) {
+          e.n = 1;
+          sfx('whoosh');
+        }
+      }
+      done(0.2);
+      break;
+    }
+    case 'print': {
+      // it prints two helpers. If enough are about, it prints a ring.
+      if (e.timer <= 1 && !e.n) {
+        e.n = 1;
+        if (room && sc.enemies.filter((o) => !o.dead && !o.def.boss).length < 3) {
+          for (const t of ['scuttler', 'scuttler']) {
+            const p = sc.randomSpot(room, 70);
+            fx.lightning(e.x, hy, p.x, p.y - 6, 0x7ef4ff);
+            sc.telegraphSpawn(t, p.x, p.y, 600);
+          }
+          sfx('spawn');
+        } else for (let i = 0; i < 16; i++) shoot(sc, e, e.spin + (i * TAU) / 16, 82);
+      }
+      done();
+      break;
+    }
+  }
 }
 
 // ---------- The Scrap King ----------

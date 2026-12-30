@@ -879,6 +879,49 @@ function lift(g: Ctx, on: boolean, step: number, down = false) {
   r(g, P.dk, 2, 42, 44, 4);
   for (let i = 0; i < 11; i++) r(g, P.amber, 3 + i * 4, 43, 2, 2);
 }
+// ---- the Copier: an office machine on legs. A light bar runs under its glass lid ----
+function copier(g: Ctx, f: number) {
+  // feet
+  r(g, P.dk2, 7, 39, 9, 5);
+  r(g, P.dk2, 28, 39, 9, 5);
+  r(g, P.dk, 7, 39, 9, 1);
+  r(g, P.dk, 28, 39, 9, 1);
+  // cabinet
+  r(g, P.cream3, 4, 16, 36, 24);
+  r(g, P.cream2, 5, 16, 34, 14);
+  r(g, P.cream, 6, 16, 16, 2);
+  r(g, 'rgba(8,14,22,0.28)', 33, 17, 7, 22);
+  r(g, 'rgba(255,255,255,0.14)', 5, 18, 2, 18);
+  // paper drawers
+  r(g, P.cream3, 7, 31, 30, 1);
+  r(g, P.cream3, 7, 35, 30, 1);
+  r(g, P.dk, 19, 32, 6, 1);
+  r(g, P.dk, 19, 36, 6, 1);
+  // the lid: dark glass with the scan bar moving under it
+  r(g, P.dk, 2, 8, 40, 9);
+  r(g, P.steel2, 2, 8, 40, 2);
+  r(g, P.steelHi, 3, 8, 18, 1);
+  r(g, P.dk3, 5, 11, 34, 5);
+  r(g, P.cyan2, f ? 24 : 8, 11, 12, 5);
+  r(g, P.cyan, f ? 26 : 10, 11, 8, 5);
+  r(g, P.white, f ? 29 : 13, 11, 2, 5);
+  // one round lens in the middle of the cabinet
+  r(g, P.dk3, 16, 19, 12, 10);
+  disc(g, P.cyan2, 22, 24, 4.2);
+  disc(g, P.cyan, 22, 24, 3);
+  disc(g, f ? P.white : P.ice, 22.5, 23.5, 1.4);
+  // buttons
+  r(g, P.dk3, 7, 20, 7, 8);
+  r(g, P.green, 8, 21, 2, 2);
+  r(g, P.red, 11, 21, 2, 2);
+  r(g, P.amber, 8, 24, 2, 2);
+  r(g, f ? P.greenHi : P.green3, 11, 24, 2, 2);
+  // the out tray, with a sheet coming out
+  r(g, P.steel2, 39, 22, 5, 3);
+  r(g, P.white, 40, 19 + f, 4, 3);
+  r(g, P.steel2, 0, 22, 5, 3);
+  r(g, P.steel, 0, 22, 5, 1);
+}
 // ---- the Scrap King: a heap of old units with a crown on top ----
 function crown(g: Ctx, x: number, y: number) {
   // 16 x 7: a band, three tall points and two short ones, one red stone
@@ -1945,6 +1988,8 @@ export function buildArt(scene: Phaser.Scene) {
   s.add('liftd_off', 48, 46, (g) => lift(g, false, 0, true), P.out, true);
   s.add('liftd_on', 48, 46, (g) => lift(g, true, 0, true), P.out, true);
   s.add('liftd_on2', 48, 46, (g) => lift(g, true, 1, true), P.out, true);
+  s.add('copy0', 44, 44, (g) => copier(g, 0), P.out, true);
+  s.add('copy1', 44, 44, (g) => copier(g, 1), P.out, true);
   s.add('king0', 44, 46, (g) => king(g, 0, true), P.out, true);
   s.add('king1', 44, 46, (g) => king(g, 1, true), P.out, true);
   s.add('kingb0', 44, 46, (g) => king(g, 0, false), P.out, true);

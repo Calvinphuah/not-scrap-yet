@@ -387,6 +387,7 @@ export function panel(
 // a colour ramp, a dark outline and a drop shadow, all at art-pixel size.
 const LOGO_WIDE: Record<string, string[]> = {
   N: ['X...X', 'XX..X', 'X.X.X', 'X..XX', 'X...X'],
+  V: ['X...X', 'X...X', 'X...X', '.X.X.', '..X..'], // the font's V read as a Y
 };
 export function logoTexture(
   scene: Phaser.Scene,

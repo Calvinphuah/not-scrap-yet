@@ -666,6 +666,9 @@ export const BARREL = [
 
 // ---------------------------------------------------------------- guns (pointing right, grip near the left)
 export const GUN_ART: Record<string, string[]> = {
+  pinball: ['....hhh.......', '.SSShwhSSSSSSh', '.sssShSsssssss', '.DDD.s........', '.DD...........', '.dd...........'],
+  icefork: ['.........aaI.', 'AAAAAAAAAa...', '2222222AAaaI.', '.44..2...a...', '.DD......aaI.', '.dd..........'],
+  dozer: ['..yyyyyyyyyyK.', 'YYYYYYYYYYYYKK', 'DDDDDDDDDDDDKK', 'WXXuuuuuuuuuK.', 'XXZ.DD........', '.ZZ...........'],
   sparkplug: [
     '..hcccccccoo.',
     '.ccccCaaCCoOp',
@@ -856,6 +859,32 @@ export const GUN_ART: Record<string, string[]> = {
 
 // ---------------------------------------------------------------- newer item icons (11 x 11)
 export const ITEM_MAPS: Record<string, string[]> = {
+  wallet: [
+    '...........',
+    '...........',
+    '..WWWWWWW..',
+    '.WHHHHHHXW.',
+    '.WXXXXXXXW.',
+    '.WXXXXggXW.',
+    '.WXXXXgGXW.',
+    '.WXXXXXXXW.',
+    '.WZZZZZZZW.',
+    '..ZZZZZZZ..',
+    '...........',
+  ],
+  mitts: [
+    '...........',
+    '....rrr....',
+    '...rqrrR...',
+    '.r.rrrrR...',
+    '.rRrrrrR...',
+    '.rRrrrrR...',
+    '..RrrrrR...',
+    '...RRRR....',
+    '...hhhh....',
+    '...SSSS....',
+    '...........',
+  ],
   airstrike: [
     '...........',
     '..R.....R..',

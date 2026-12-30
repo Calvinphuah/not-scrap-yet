@@ -1720,6 +1720,19 @@ export const ENEMIES: Record<string, EnemyDef> = {
     oy: 18,
     boss: true,
   },
+  boss8: {
+    name: 'The Copier',
+    title: 'It does what you do',
+    dead: 'COPIER JAMMED',
+    hp: 720,
+    speed: 15,
+    r: 18,
+    cost: 99,
+    scrap: [42, 50],
+    frames: ['copy0', 'copy1'],
+    oy: 18,
+    boss: true,
+  },
   king: {
     name: 'The Scrap King',
     title: 'Unit 00.  The first one thrown away',
@@ -1747,6 +1760,75 @@ export const ENEMIES: Record<string, EnemyDef> = {
     boss: true,
   },
 };
+
+// Three plain guns that play with the room: one bounces, one chills in a fan, one shoves.
+Object.assign(GUNS, {
+  pinball: {
+    name: 'Pinball Launcher',
+    rarity: 'rare',
+    desc: 'A steel ball. It bounces off five walls and goes through one enemy.',
+    delay: 400,
+    clip: 6,
+    reload: 1100,
+    ammo: 120,
+    count: 1,
+    spread: 2,
+    speed: 290,
+    dmg: 10,
+    range: 800,
+    kind: 'pellet',
+    kick: 3,
+    shake: 0.004,
+    snd: 'shoot',
+    len: 11,
+    bounce: 5,
+    pierce: 1,
+  },
+  icefork: {
+    name: 'Ice Fork',
+    rarity: 'common',
+    desc: 'Three cold shots in a fan. They chill.',
+    delay: 380,
+    clip: 7,
+    reload: 1100,
+    ammo: 130,
+    count: 3,
+    spread: 22,
+    speed: 270,
+    dmg: 4,
+    range: 280,
+    kind: 'frost',
+    kick: 3,
+    shake: 0.004,
+    snd: 'frost',
+    len: 11,
+    chill: 1,
+  },
+  dozer: {
+    name: 'Bulldozer',
+    rarity: 'rare',
+    desc: 'Four slugs that shove enemies right across the room.',
+    delay: 640,
+    clip: 5,
+    reload: 1400,
+    ammo: 80,
+    count: 4,
+    spread: 20,
+    speed: 260,
+    dmg: 5,
+    range: 150,
+    kind: 'pellet',
+    kick: 6,
+    shake: 0.008,
+    snd: 'shotgun',
+    len: 12,
+    knock: 170,
+  },
+} satisfies Record<string, GunDef>);
+Object.assign(ITEMS, {
+  wallet: { name: 'Heavy Wallet', rarity: 'rare', desc: '+4% damage for every 20 scrap you carry, up to +24%.' },
+  mitts: { name: 'Oven Mitts', rarity: 'common', desc: 'Barrel blasts cannot hurt you.' },
+} satisfies Record<string, ItemDef>);
 
 /** The level's name, as the HUD and the title screen show it. */
 export function levelName(floor: number) {
@@ -1905,13 +1987,14 @@ export const ENEMY_TIPS: Record<string, string> = {
   boss5: 'Pulls you in, and its shots turn round and come back. A roll breaks the pull.',
   boss6: 'Jumps out of sight. Watch the shadow: when it stops moving, get away from it.',
   boss7: 'A thin line shows where each laser will burn. Roll through a beam, or stand behind a pillar.',
+  boss8: 'Fires the shape of the gun in your hand, and dashes when you roll. Your own steps blow up behind you.',
   boss3:
     'Blinks next to you, cages you in a ring with two doors, and sweeps the floor. It does not go down the first time.',
   king: 'Rains junk and wakes his spare units. When he throws his crown he is wide open, until it flies back.',
 };
 
 // Levels 1 to 4 each get a different boss, in an order that is shuffled for every run. The Warden always holds level 5.
-export const BOSS_POOL = ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7']; // four of these six guard levels 1 to 4, in a new order every run
+export const BOSS_POOL = ['boss', 'boss2', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8']; // four of these seven guard levels 1 to 4, in a new order every run
 export function newBossOrder() {
   const o = BOSS_POOL.slice();
   for (let i = o.length - 1; i > 0; i--) {

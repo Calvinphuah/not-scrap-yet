@@ -120,6 +120,8 @@ export class Player {
   luckySpin = false;
   /** Steady Hands: how long you have stood still */
   stillT = 0;
+  /** Heavy Wallet: how many full 20s of scrap counted towards damage the last time it was worked out */
+  walletN = 0;
   whoopee = false;
   /** Mood Ring: 0 fire, 1 ice, 2 lightning. -1 while you do not have the ring. */
   mood = -1;
@@ -395,6 +397,7 @@ export class Player {
       (it('goldgear') ? 1.35 : 1) *
       (it('bigbore') ? 1.25 : 1) *
       (it('laststand') && this.hp <= 2 ? 1.5 : 1) *
+      (it('wallet') ? 1 + 0.04 * (this.walletN = Math.min(6, Math.floor(this.scrap / 20))) : 1) *
       (this.forms.has('packleader') ? 1.2 : 1);
     // bullet upgrades
     this.mods = {
@@ -928,6 +931,8 @@ export class Player {
     if (this.dead) return;
     const sc = this.scene;
     this.stats.time += dt;
+    // Heavy Wallet follows the scrap you carry: buying something costs you damage
+    if (this.walletN !== Math.min(6, Math.floor(this.scrap / 20)) && this.items.includes('wallet')) this.recalc();
     if (this.fallT > 0) {
       // dropping into a hole: slide to its middle, shrink, spin, fade. Then land back on safe ground.
       this.fallT -= dt;
