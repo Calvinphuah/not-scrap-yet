@@ -17,6 +17,9 @@ const BOX: Record<string, [number, number]> = {
   snapper: [7, 5],
   snatch: [4, 3],
   mend: [5, 4],
+  mortar: [5, 4],
+  burst: [5, 4],
+  orbit: [5, 5],
   drone: [5, 4],
   spitter: [6, 5],
   boiler: [7, 5],
@@ -46,6 +49,9 @@ export const ENEMY_TINT: Record<string, number> = {
   snapper: 0xa8703e,
   snatch: 0x8f9a4a,
   mend: 0x8cf08a,
+  mortar: 0xd4824a,
+  burst: 0x9fdcff,
+  orbit: 0xc9a4f5,
   drone: 0x8492ab,
   spitter: 0x8c5cc4,
   boiler: 0xd4824a,
@@ -676,6 +682,96 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
             return;
           }
         }
+        break;
+      }
+      case 'mortar': {
+        // keeps its distance and lobs three shells at where you are and where you are going
+        e.timer -= adt;
+        if (e.st === 'move') {
+          if (dist < 95) {
+            mvx = (-dx / dist) * e.speed;
+            mvy = (-dy / dist) * e.speed;
+          } else if (dist > 180) {
+            const [cx, cy] = sc.chaseDir(e);
+            mvx = cx * e.speed;
+            mvy = cy * e.speed;
+          }
+          if (e.timer <= 0 && dist < 240) {
+            e.st = 'aim';
+            e.timer = 0.55;
+          }
+        } else if (e.timer <= 0) {
+          const lead = Math.hypot(pl.vx, pl.vy) > 20 ? 0.5 : 0;
+          for (let i = 0; i < 3; i++)
+            sc.mortar(
+              pl.x + pl.vx * lead * i + (i ? (Math.random() - 0.5) * 30 : 0),
+              pl.y - 4 + pl.vy * lead * i + (i ? (Math.random() - 0.5) * 24 : 0),
+              0.85 + i * 0.18,
+              e,
+            );
+          fx.puff(e.x, e.y - e.oy - 6, 0xd4824a, 3);
+          sfx('whistle');
+          e.st = 'move';
+          e.timer = 2.4 + Math.random() * 0.8;
+        }
+        break;
+      }
+      case 'burst': {
+        // throws a slow orb at where you stand. Where it lands it bursts into a ring of shards.
+        e.timer -= adt;
+        if (e.orb) {
+          e.orb.t -= adt;
+          if (e.orb.t <= 0) {
+            const a0 = Math.random() * TAU;
+            for (let k = 0; k < 8; k++) shoot(sc, e, a0 + (k * TAU) / 8, 80, 'e', { x: e.orb.x, y: e.orb.y });
+            fx.ring(e.orb.x, e.orb.y, 3, 0x9fdcff, 260);
+            sfx('eshoot');
+            e.orb = null;
+          }
+        }
+        if (e.st === 'move') {
+          if (dist > 150) {
+            const [cx, cy] = sc.chaseDir(e);
+            mvx = cx * e.speed;
+            mvy = cy * e.speed;
+          } else {
+            mvx = (-dy / dist) * e.speed * 0.5 * e.strafe;
+            mvy = (dx / dist) * e.speed * 0.5 * e.strafe;
+          }
+          if (e.timer <= 0 && dist < 200 && !e.orb) {
+            e.st = 'aim';
+            e.timer = 0.6;
+          }
+        } else if (e.timer <= 0) {
+          const a = aimAt(sc, e),
+            reach = Math.min(170, Math.max(40, dist)),
+            sp = 62,
+            T = reach / (sp * sc.bulletMul * 0.9);
+          shoot(sc, e, a, sp, 'ebig', { life: T });
+          e.orb = { x: e.x + Math.cos(a) * reach, y: e.y - e.oy + Math.sin(a) * reach, t: T };
+          sfx('eshoot');
+          e.st = 'move';
+          e.timer = 2.6 + Math.random() * 0.8;
+        }
+        break;
+      }
+      case 'orbit': {
+        // walks at you with three orbs circling it. The ring swings wide and close: mind its reach.
+        const [cx, cy] = sc.chaseDir(e);
+        if (dist > 30) {
+          mvx = cx * e.speed;
+          mvy = cy * e.speed;
+        }
+        if (!e.orbs)
+          e.orbs = [0, 1, 2].map(() => sc.add.image(e.x, e.y, 'atlas', 'e_bullet').setDepth(D.BULLET).setScale(1.2));
+        const rad = 34 + Math.sin(e.t * 1.9) * 18;
+        e.orbs.forEach((o, i) => {
+          const a = e.t * 2.3 + (i * TAU) / 3,
+            ox = e.x + Math.cos(a) * rad,
+            oy = e.y - e.oy + Math.sin(a) * rad * 0.85;
+          o.setPosition(ox, oy).setVisible(e.live);
+          if (e.live && pl.vulnerable() && Math.hypot(pl.x - ox, pl.y - 7 - oy) < 6) sc.hurtPlayer(1, ox, oy);
+        });
         break;
       }
       case 'mend': {

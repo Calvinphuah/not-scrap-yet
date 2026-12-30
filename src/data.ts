@@ -1639,6 +1639,10 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   snatch: { name: 'Snatcher', hp: 20, speed: 66, r: 5, cost: 2, scrap: [1, 2], frames: ['snatch0', 'snatch1'], oy: 5 },
   mend: { name: 'Mender', hp: 30, speed: 34, r: 6, cost: 3, scrap: [2, 4], frames: ['mend0', 'mend1'], oy: 7 },
+  // one for each of the last three levels
+  mortar: { name: 'Mortar', hp: 34, speed: 30, r: 6, cost: 3, scrap: [2, 4], frames: ['mortar0', 'mortar1'], oy: 7 },
+  burst: { name: 'Burster', hp: 30, speed: 36, r: 6, cost: 3, scrap: [2, 4], frames: ['burst0', 'burst1'], oy: 7 },
+  orbit: { name: 'Orbiter', hp: 46, speed: 30, r: 6, cost: 3, scrap: [2, 4], frames: ['orbit0', 'orbit1'], oy: 7 },
   // never in a wave: now and then a locked chest turns out to be one of these
   snapper: { name: 'Snapper', hp: 80, speed: 30, r: 7, cost: 99, scrap: [4, 6], frames: ['snap0', 'snap1'], oy: 6 },
   pylon: { name: 'Shield Pylon', hp: 34, speed: 0, r: 8, cost: 99, scrap: [0, 0], frames: ['spr0', 'spr1'], oy: 6 },
@@ -1977,7 +1981,7 @@ export const THEMES: ThemeDef[] = [
     lamp: 0xffd76a,
     kind: 'belts',
     note: 'Conveyor belts in almost every room.',
-    must: ['ram', 'guard'],
+    must: ['ram', 'guard', 'mortar'],
   }, // assembly line
   {
     floor: 0xc8dcff,
@@ -1985,7 +1989,7 @@ export const THEMES: ThemeDef[] = [
     lamp: 0x9ad8ff,
     kind: 'ice',
     note: 'Sheets of ice on the floor. You slide on them.',
-    must: ['sprinkler', 'lancer'],
+    must: ['sprinkler', 'lancer', 'burst'],
   }, // cold storage
   {
     floor: 0xe0c8ff,
@@ -1993,7 +1997,7 @@ export const THEMES: ThemeDef[] = [
     lamp: 0xc98dff,
     kind: 'core',
     note: 'The best guards. More elites.',
-    must: ['flick', 'miner'],
+    must: ['flick', 'miner', 'orbit'],
   }, // core gate
   { floor: 0xd8c4a0, wall: 0xc0a078, lamp: 0xffc93c, kind: 'plain', note: STORY.yard, must: ['blob', 'mend'] }, // the scrapyard, below the pit
 ];
@@ -2015,6 +2019,9 @@ export const ENEMY_TIPS: Record<string, string> = {
   buzz: 'A flying bomb. Shoot it down early and it blows up the enemies next to it.',
   snatch: 'Takes a handful of your scrap and runs. Catch it to get the scrap back, and more.',
   mend: 'Stays at the back and heals the most hurt enemy. Deal with it first.',
+  mortar: 'Stays back and lobs three shells at where you stand. Watch the rings on the floor and keep walking.',
+  burst: 'Throws a slow orb that bursts into shards where it lands. Do not stand where it is going.',
+  orbit: 'Three orbs circle it, swinging wide and close. Shoot it from outside the ring, and back off when it widens.',
   snapper: 'A locked chest that bites. It creeps, then lunges. Beat it and the prize is still yours.',
   pylon: 'Holds up a boss shield. Break every pylon and the boss is stunned for a moment.',
   boss: 'Spirals, rings and crosses of shots, and it calls for help. Keep circling it.',

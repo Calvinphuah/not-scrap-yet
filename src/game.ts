@@ -2051,6 +2051,10 @@ export class GameScene extends Phaser.Scene {
       tint = ENEMY_TINT[e.type],
       fx = this.fx;
     if (e.def.boss) e.spr.destroy();
+    if (e.orbs) {
+      for (const o of e.orbs) o.destroy();
+      e.orbs = undefined;
+    }
     if (e.crownSpr) {
       e.crownSpr.destroy();
       e.crownSpr = null;
@@ -3231,6 +3235,7 @@ export class GameScene extends Phaser.Scene {
     if (r.depth >= 3 || f >= 2) types.push('buzz');
     if (f >= 2) types.push('snatch');
     if (f >= 3 || (f >= 2 && r.depth >= 3)) types.push('mend');
+    if (f >= 3) types.push('mortar', 'burst', 'orbit'); // each is on one level's roster only
     // Each level has its own roster, so no two levels fight the same mix.
     const local = types.filter((t) => this.roster.includes(t));
     if (local.length >= 2) types = local;

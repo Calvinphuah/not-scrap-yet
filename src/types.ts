@@ -396,6 +396,9 @@ export interface Enemy {
   born: number;
   face: number;
   elite?: boolean;
+  /** the Orbiter's three orbs, and where a Burster's orb will go off */
+  orbs?: Image[];
+  orb?: { x: number; y: number; t: number } | null;
   /** the level's mini-boss: a big elite that also throws rings of shots */
   champ?: boolean;
   champT?: number;
