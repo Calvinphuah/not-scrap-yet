@@ -50,7 +50,7 @@ import { ptext, panel, logoTexture } from './ptext.js';
 import { playEscape } from './escape.js';
 import { playThrone } from './throne.js';
 import type { PText, PTextOptions } from './ptext.js';
-import { fitCamera, grid, setSharp, sharpOn } from './res.js';
+import { fitCamera, grid, lite, setSharp, sharpOn } from './res.js';
 import type { Action } from './keys.js';
 import type { Room, RoomType, SlotResult } from './types.js';
 import type { GameScene } from './game.js';
@@ -117,6 +117,7 @@ interface HudCache {
   gun?: string;
   prompt?: string;
   bossName?: string;
+  bossBar?: number;
   mini?: number;
   floor?: number;
   goal?: string;
@@ -333,7 +334,18 @@ export class UIScene extends Phaser.Scene {
     fitCamera(this);
     const W = VIEW_W,
       H = VIEW_H;
-    this.add.image(0, 0, 'vignette').setOrigin(0).setScale(2);
+    // dark screen edges. The middle of that picture is clear, so only a frame of four strips is drawn.
+    const vig = [
+      [0, 0, 480, 76],
+      [0, 194, 480, 76],
+      [0, 76, 135, 118],
+      [345, 76, 135, 118],
+    ].map(([x, y, w, h]) =>
+      this.add.image(0, 0, 'vignette').setOrigin(0).setScale(2).setCrop(x, y, w, h).setVisible(!lite),
+    );
+    const goLite = () => vig.forEach((v) => v.setVisible(!lite));
+    this.game.events.on('lite', goLite);
+    this.events.once('shutdown', () => this.game.events.off('lite', goLite));
     this.hurt = this.add.image(0, 0, 'hurt').setOrigin(0).setScale(2).setAlpha(0);
     // a wash of colour over the whole screen: a quick flash when a gadget goes off, a steady tint while time is slow
     this.flashR = this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0xffffff).setOrigin(0).setAlpha(0);
@@ -2084,17 +2096,21 @@ export class UIScene extends Phaser.Scene {
     // boss bar
     const b = g.boss && !g.boss.dead ? g.boss : null;
     this.bossT.setVisible(!!b);
-    this.bossG.clear();
     if (b && c.bossName !== b.def.name) {
       c.bossName = b.def.name;
       this.bossT.setText(b.def.name.toUpperCase());
     }
-    if (b) {
-      const bw = 420,
-        x = W / 2 - bw / 2,
-        y = H - 42,
-        p = Math.max(0, b.hp / b.maxHp),
-        fw = even(bw * p);
+    // the bar is drawn again only when its length changes
+    const bw = 420,
+      fw = b ? even(bw * Math.max(0, b.hp / b.maxHp)) : -1;
+    const redraw = c.bossBar !== fw;
+    if (redraw) {
+      c.bossBar = fw;
+      this.bossG.clear();
+    }
+    if (b && redraw) {
+      const x = W / 2 - bw / 2,
+        y = H - 42;
       const bg = this.bossG;
       bg.fillStyle(0x0b0e16, 1)
         .fillRect(x - 4, y - 2, bw + 8, 16)

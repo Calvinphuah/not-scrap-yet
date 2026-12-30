@@ -15,6 +15,8 @@ try {
 export let RES = wanted();
 /** set when this computer turned out too slow for the finer drawing */
 let slow = false;
+/** set when it is still slow on the plain grid: the dark screen edges and the lamp light on the floor go */
+export let lite = new URLSearchParams(window.location.search).get('lite') === '1';
 const cams = new Map<Phaser.Cameras.Scene2D.Camera, number>();
 
 /** width of the picture on the real screen, in real dots */
@@ -77,9 +79,15 @@ export function watchRes(game: Phaser.Game) {
     before = 0,
     top = 0, // the fastest this screen has shown the game: its refresh rate, more or less
     beforeGame = false,
+    low = 0,
+    liteBefore = 0,
+    liteDone = lite,
     done = false;
+  // tests keep the full picture unless they ask: ?debug&lite=auto
+  const q = new URLSearchParams(window.location.search),
+    liteAuto = !q.has('debug') || q.get('lite') === 'auto';
   game.events.on('poststep', () => {
-    if (done) return;
+    if (done && (liteDone || !liteAuto)) return;
     frames++;
     const now = performance.now(),
       dt = now - t0;
@@ -94,6 +102,25 @@ export function watchRes(game: Phaser.Game) {
     }
     top = Math.max(top, fps);
     const inGame = game.scene.isActive('Game');
+    // still well under what this screen can show, on the plain grid, in a room: drop the two soft layers
+    // (A screen or a battery saver that caps the speed gains nothing from it: then they come back, for good.)
+    if (liteAuto && !liteDone && RES === 1 && inGame) {
+      if (lite) {
+        liteDone = true;
+        if (fps < liteBefore * 1.08) {
+          lite = false;
+          game.events.emit('lite');
+        }
+      } else {
+        low = fps < 45 ? low + 1 : 0;
+        if (low >= 2) {
+          liteBefore = fps;
+          lite = true;
+          game.events.emit('lite');
+        }
+      }
+    }
+    if (done) return;
     if (before) {
       // we stepped down: did it help? If not, the screen or battery saver is the limit, so go back.
       // (Only judged within one screen: the title and a fight cannot be compared. Then plain drawing stays.)

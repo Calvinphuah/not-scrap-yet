@@ -35,7 +35,7 @@ import { sfx, setIntensity } from './audio.js';
 import { ptext } from './ptext.js';
 import { endMech, updateCopies, updateMice } from './gadgets.js';
 import type { Copy, Mouse } from './gadgets.js';
-import { fitCamera } from './res.js';
+import { fitCamera, lite } from './res.js';
 import { dareEnd, dareHit, dareStart, placeVisitors, showVisitor } from './npcs.js';
 import { HUSK_TINTS } from './throne.js';
 import type { Dare } from './npcs.js';
@@ -1222,7 +1222,11 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-    // lamps
+    // lamps. (The wide light on the floor is the first thing to go on a slow computer.)
+    const pools: Image[] = [];
+    const goLite = () => pools.forEach((p) => p.setVisible(!lite));
+    this.game.events.on('lite', goLite);
+    this.events.once('shutdown', () => this.game.events.off('lite', goLite));
     for (const r of rooms)
       for (const l of r.lamps) {
         const lx = l.x * TILE + 8,
@@ -1235,13 +1239,16 @@ export class GameScene extends Phaser.Scene {
           .setScale(1.5)
           .setAlpha(0.5)
           .setDepth(D.POOL);
-        this.add
-          .image(lx, ly + 22, 'glow')
-          .setBlendMode('ADD')
-          .setTint(th.lamp)
-          .setScale(2.6, 1.5)
-          .setAlpha(0.16)
-          .setDepth(D.POOL);
+        pools.push(
+          this.add
+            .image(lx, ly + 22, 'glow')
+            .setBlendMode('ADD')
+            .setTint(th.lamp)
+            .setScale(2.6, 1.5)
+            .setAlpha(0.16)
+            .setDepth(D.POOL)
+            .setVisible(!lite),
+        );
         this.tweens.add({
           targets: g1,
           alpha: 0.38,
