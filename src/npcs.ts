@@ -100,7 +100,12 @@ export function showVisitor(sc: GameScene, r: Room) {
     };
     sc.addInteract({
       ...base,
-      label: () => (used ? 'Talk to Rust' : 'Let Rust rebuild your ' + GUNS[pl.gun.id].name),
+      label: () =>
+        used
+          ? 'Talk to Rust'
+          : GUNS[pl.gun.id].rarity === 'starter'
+            ? 'Hold another gun for Rust to rebuild'
+            : 'Let Rust rebuild your ' + GUNS[pl.gun.id].name,
       use: () => {
         if (used) return say('One rebuild per customer. Go and use it.');
         if (GUNS[pl.gun.id].rarity === 'starter')

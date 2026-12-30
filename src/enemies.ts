@@ -607,6 +607,11 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
             e.loot = Math.min(pl.scrap, 6 + 2 * sc.floor);
             pl.scrap -= e.loot;
             fx.text(pl.x, pl.y - 22, '-' + e.loot + ' scrap', '#ff7aa8', 10);
+            if (!snatchTold) {
+              // said once: losing scrap with no word of why would just feel like a bug
+              snatchTold = true;
+              sc.toast('A Snatcher took your scrap. Catch it to get it back.', '#ff7aa8');
+            }
             fx.sparks(pl.x, pl.y - 8, 0xf5b680, 8);
             sfx('deny');
             e.st = 'flee';
@@ -665,9 +670,9 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
         if (e.mate && (e.mate.dead || e.mate.hp >= e.mate.maxHp)) e.mate = null;
         if (e.mate) {
           const m = e.mate,
-            pulse = 0.5 + 0.4 * Math.sin(e.t * 18);
-          sc.laserG.lineStyle(3, 0x8cf08a, 0.25 * pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
-          sc.laserG.lineStyle(1, 0xd8ffd0, 0.9 * pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
+            pulse = 0.75 + 0.25 * Math.sin(e.t * 14);
+          sc.laserG.lineStyle(3, 0x8cf08a, 0.5 * pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
+          sc.laserG.lineStyle(1, 0xb8ffb0, pulse).lineBetween(e.x, e.y - e.oy - 4, m.x, m.y - m.oy);
         }
         break;
       }
@@ -916,6 +921,7 @@ export function updateEnemy(sc: GameScene, e: Enemy, dt: number) {
 // It jumps. While it is in the air you cannot hit it, and its shadow hunts you. Get out from under it.
 // The Welder fights with laser beams. A thin line shows where a beam will be; then it burns.
 // Roll through a beam, outrun it, or stand behind a crate.
+let snatchTold = false;
 const WELD = 0xff6a3c;
 function weldLine(sc: GameScene, e: Enemy, a: number, hot: boolean) {
   const segs = castBeam(sc, e.x, e.y - e.oy, a, { range: 560, bounces: 0, dmg: 0, width: 0 });

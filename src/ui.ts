@@ -221,6 +221,8 @@ export class UIScene extends Phaser.Scene {
   bossT!: PText;
   bossG!: Graphics;
   banBusy!: boolean;
+  /** the banner on screen now, as title|sub */
+  banNow = '';
   banQueue!: BannerMsg[];
   banIcon!: Image;
   banSub!: PText;
@@ -580,6 +582,10 @@ export class UIScene extends Phaser.Scene {
       this.banBusy = false;
       this.tweens.killTweensOf([this.banG, this.banTitle, this.banSub, this.banIcon]);
     }
+    // the same banner again while it is showing or waiting adds nothing: drop it
+    const key = title + '|' + (sub || '');
+    if ((this.banBusy && this.banNow === key) || this.banQueue.some((b) => b.title + '|' + (b.sub || '') === key))
+      return;
     this.banQueue.push({ title, sub, color, icon });
     if (!this.banBusy) this.nextBanner();
   }
@@ -590,6 +596,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     this.banBusy = true;
+    this.banNow = b.title + '|' + (b.sub || '');
     const W = VIEW_W,
       col = Phaser.Display.Color.HexStringToColor(b.color).color;
     this.banTitle

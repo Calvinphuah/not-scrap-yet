@@ -1011,7 +1011,7 @@ export class Player {
         this.echoN = 0;
         this.burstLeft++;
         this.burstCd = Math.min(this.burstCd || 0.09, 0.09);
-        sc.fx.text(this.x, this.y - 24, 'ECHO', '#7ef4ff');
+        sc.fx.ring(this.x, this.y - 7, 1.1, 0x7ef4ff, 160);
       }
     }
     if (def.costScrap) this.scrap -= def.costScrap;
@@ -1323,7 +1323,13 @@ export class Player {
       this.vy -= Math.sin(a0) * kick * 7;
     }
     if (id !== 'gyro' && id !== 'wrench')
-      sc.fx.muzzle(mx, my, a0, FLASH_TINT[src.kind] || 0xffe08a, src.kind === 'flame' ? 0.5 : crit || full ? 1.6 : 1);
+      sc.fx.muzzle(
+        mx,
+        my,
+        a0,
+        FLASH_TINT[src.kind] || 0xffe08a,
+        src.kind === 'flame' || src.beam === 'hold' ? 0.5 : crit || full ? 1.6 : 1,
+      );
     if (SHELL_KINDS[src.kind]) sc.fx.shell(gx, gy, a0);
     sc.fx.shake(60, src.shake * 0.5 * (crit ? 3 : full ? 2.5 : 1));
     sfx(crit ? 'seven' : def.wild ? 'card' : src.snd);

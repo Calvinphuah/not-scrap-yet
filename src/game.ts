@@ -2131,6 +2131,18 @@ export class GameScene extends Phaser.Scene {
   // Air Strike gadget: five bombs on one spot, one after another
   airStrike(x: number, y: number) {
     const pl = this.player;
+    // bombs cannot land inside a wall: aim past one and they fall just in front of it
+    const d = Math.hypot(x - pl.x, y - (pl.y - 6)),
+      n = Math.ceil(d / 6);
+    for (let i = 1; i <= n; i++) {
+      const px = pl.x + ((x - pl.x) * i) / n,
+        py = pl.y - 6 + ((y - (pl.y - 6)) * i) / n;
+      if (this.solidAt(px, py) === 1) {
+        x = pl.x + ((x - pl.x) * Math.max(0, i - 2)) / n;
+        y = pl.y - 6 + ((y - (pl.y - 6)) * Math.max(0, i - 2)) / n;
+        break;
+      }
+    }
     this.fx.ring(x, y, 4, 0xff9a3c, 500, 3.6);
     for (let i = 0; i < 5; i++)
       this.time.delayedCall(320 + i * 150, () => {
@@ -2764,7 +2776,7 @@ export class GameScene extends Phaser.Scene {
     const loot = c.starter
       ? {
           id: this.pickFresh(
-            ['rivet', 'scatter', 'quacker', 'toaster', 'nailrack', 'stapler', 'bolter', 'ricochet'].filter(
+            ['rivet', 'scatter', 'quacker', 'toaster', 'nailrack', 'stapler', 'bolter', 'ricochet', 'pulse'].filter(
               (id) => !this.player.has(id),
             ),
           ),
@@ -3551,6 +3563,9 @@ export class GameScene extends Phaser.Scene {
     if (this.over) return '';
     const last = this.floor >= STORY.goal;
     if (this.boss && !this.boss.dead) return 'Beat ' + this.boss.def.name;
+    // Sgt. Clamp's dare comes first while it is on
+    if (this.dare && this.dare.state !== 'lost')
+      return this.dare.state === 'live' ? 'Dare: do not get hit' : 'Dare: next room, no hits';
     const room = this.level.rooms.find((r) => r.type === 'boss');
     if (room && room.state === 'cleared') return last ? 'Leave by the front gate' : 'Ride the lift up';
     if (room && (room.known || room.seen)) return 'Beat the boss';

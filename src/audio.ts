@@ -167,6 +167,11 @@ const SFX: Record<string, () => void> = {
   flame() {
     noise(0.09, 0.1, 900, 0.8, 'bandpass', 0, 500);
   },
+  // a held laser: a low hum, played over and over while the beam is on
+  beam() {
+    tone('sawtooth', 180, 172, 0.13, 0.028);
+    tone('sine', 720, 700, 0.13, 0.022);
+  },
   zap() {
     tone('triangle', 1000, 280, 0.1, 0.13);
     tone('sine', 1600, 700, 0.06, 0.05);
@@ -391,6 +396,8 @@ const GAP: Record<string, number> = {
   coin: 45,
   smg: 45,
   flame: 60,
+  beam: 110,
+  zap: 45,
   frost: 55,
   hit: 40,
   scrap: 35,
